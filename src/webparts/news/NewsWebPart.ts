@@ -15,7 +15,7 @@ import News, { type INewsProps } from './components/News';
 import { getItemCount } from './components/NewsLayouts';
 import { type IFieldOption, type IHubOption, type INewsItem, type INewsQuery, type ISourceSite, type NewsLayout, type NewsSource } from './model/types';
 import { parseSiteUrls, uniqueCategories } from './model/newsLogic';
-import { CATEGORY_COLORS, getCategoryKey } from './model/colors';
+import { CATEGORY_COLOR_NAMES, getCategoryKey, getImportantColors, type ITagColors } from './model/colors';
 import { NewsService } from './services/NewsService';
 
 /** Eintrag unter «Ausgewählte Websites» */
@@ -117,7 +117,8 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
         showCategory: p.showCategory !== false,
         showViews: !!p.showViews,
         showReactions: !!p.showReactions,
-        categoryColors: p.categoryColors
+        categoryColors: p.categoryColors,
+        dark: !!this._theme?.isInverted
       },
       categoryPicker: !!p.categoryPicker && !!p.categoryField,
       categoryList: this._getCategoryList(),
@@ -155,13 +156,16 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
     }
     this._theme = currentTheme;
     const { semanticColors, palette } = currentTheme;
+    const important: ITagColors = getImportantColors(!!currentTheme.isInverted);
     this._colors = {
       '--newsText': semanticColors?.bodyText,
       '--newsSubtext': semanticColors?.bodySubtext,
       '--newsAccent': semanticColors?.primaryButtonBackground || palette?.themePrimary,
       '--newsOnAccent': semanticColors?.primaryButtonText,
       '--newsDivider': semanticColors?.bodyDivider,
-      '--newsNeutral': palette?.neutralLighter
+      '--newsNeutral': palette?.neutralLighter,
+      '--newsImportant': important.background,
+      '--newsOnImportant': important.color
     };
   }
 
@@ -414,7 +418,7 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
               label: strings.CategoryColorLabel.replace('{0}', category),
               options: [
                 { key: '', text: strings.ColorNone },
-                ...Object.keys(CATEGORY_COLORS).map(name => ({ key: name, text: colorNames[name] }))
+                ...CATEGORY_COLOR_NAMES.map(name => ({ key: name, text: colorNames[name] }))
               ]
             }))
         ] : [])

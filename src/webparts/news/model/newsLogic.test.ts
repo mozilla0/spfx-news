@@ -2,7 +2,7 @@ import {
   buildNewsKql, collapseTranslations, filterSource, getDisplayDate, getGroupId, getNextChange, getPublicationState, getSearchWords, matchesAudience, matchesFilter,
   parseSiteUrls, sortAndPin, sortNews, toExclusiveEnd, uniqueCategories
 } from './newsLogic';
-import { getCategoryColor, getCategoryKey } from './colors';
+import { CATEGORY_COLOR_NAMES, getCategoryColors, getCategoryKey, getImportantColors, ITagColors } from './colors';
 import { INewsItem } from './types';
 
 const now: Date = new Date('2026-12-22T09:00:00Z');
@@ -78,8 +78,24 @@ describe('Suche in «Alle anzeigen» und Kategoriefarben', () => {
   it('macht aus Kategorienamen gültige, eindeutige Schlüssel', () => {
     expect(getCategoryKey('Bau & Umwelt')).toMatch(/^[a-z0-9_]+$/);
     expect(getCategoryKey('A.B')).not.toBe(getCategoryKey('A B'));
-    expect(getCategoryColor({ [getCategoryKey('HR')]: 'green' }, 'hr')).toBe('#0b6a0b');
-    expect(getCategoryColor(undefined, 'HR')).toBeUndefined();
+    expect(getCategoryColors({ [getCategoryKey('HR')]: 'green' }, 'hr', false)?.background).toBe('#0b6a0b');
+    expect(getCategoryColors(undefined, 'HR', false)).toBeUndefined();
+  });
+  it('erreicht in hellen und dunklen Bereichen den Kontrast 4.5:1 (WCAG AA)', () => {
+    const luminance = (hex: string): number => [1, 3, 5]
+      .map(i => parseInt(hex.substring(i, i + 2), 16) / 255)
+      .map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const contrast = ({ background, color }: ITagColors): number => {
+      const [low, high] = [luminance(background), luminance(color)].sort((a, b) => a - b);
+      return (high + 0.05) / (low + 0.05);
+    };
+    for (const dark of [false, true]) {
+      expect(contrast(getImportantColors(dark))).toBeGreaterThanOrEqual(4.5);
+      for (const name of CATEGORY_COLOR_NAMES) {
+        expect(contrast(getCategoryColors({ chr: name }, 'HR', dark)!)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 });
 

@@ -1,0 +1,49 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tests und Paket
+        run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: spfx-news
+          path: sharepoint/solution/spfx-news.sppkg
+          if-no-files-found: error
+
+  # Neue Version in package.json auf main ergibt ein Release mit dem Paket
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Release anlegen, falls die Version neu ist
+        run: |
+          tag="v$(jq -r .version package.json)"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag existiert bereits"
+            exit 0
+          fi
+          gh run download "$GITHUB_RUN_ID" --name spfx-news --dir paket
+          gh release create "$tag" paket/spfx-news.sppkg --target "$GITHUB_SHA" --title "$tag" --generate-notes

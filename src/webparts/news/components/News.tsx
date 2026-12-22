@@ -5,7 +5,7 @@ import {
 import * as strings from 'NewsWebPartStrings';
 import styles from './News.module.scss';
 import { INewsItem, INewsQuery, INewsResult, INewsStats, NewsLayout } from '../model/types';
-import { getCategoryColor } from '../model/colors';
+import { getCategoryColors, ITagColors } from '../model/colors';
 import { INewsService } from '../services/NewsService';
 import { INewsDisplayOptions, NewsCard } from './NewsCard';
 import { getItemCount, NewsLayouts } from './NewsLayouts';
@@ -111,17 +111,17 @@ const Loading: React.FC = () => (
 );
 
 const CategoryPicker: React.FC<{
-  categories: string[]; colors?: Record<string, string>; selected?: string; onSelect: (category?: string) => void;
-}> = ({ categories, colors, selected, onSelect }) => (
+  categories: string[]; colors?: Record<string, string>; dark: boolean; selected?: string; onSelect: (category?: string) => void;
+}> = ({ categories, colors, dark, selected, onSelect }) => (
   <div className={styles.picker} role="group" aria-label={strings.CategoriesLabel}>
     {[undefined, ...categories].map(c => {
-      const color: string | undefined = c && getCategoryColor(colors, c);
+      const tag: ITagColors | undefined = c ? getCategoryColors(colors, c, dark) : undefined;
       return <button
         key={c || ''} type="button" aria-pressed={c === selected}
         className={`${styles.pick} ${c === selected ? styles.pickActive : ''}`} onClick={() => onSelect(c)}
-        style={color && c === selected ? { background: color, borderColor: color, color: '#fff' } : undefined}
+        style={tag && c === selected ? { ...tag, borderColor: tag.background } : undefined}
       >
-        {color && c !== selected && <span className={styles.pickDot} style={{ background: color }} />}
+        {tag && c !== selected && <span className={styles.pickDot} style={{ background: tag.background }} />}
         {c || strings.AllCategories}
       </button>;
     })}
@@ -218,7 +218,7 @@ const News: React.FC<INewsProps> = ({ query: baseQuery, ...rest }) => {
   const categories: string[] = props.categoryList.length ? props.categoryList : foundCategories;
 
   const picker: JSX.Element | null = props.categoryPicker && categories.length > 0
-    ? <CategoryPicker categories={categories} colors={props.options.categoryColors} selected={category} onSelect={setCategory} />
+    ? <CategoryPicker categories={categories} colors={props.options.categoryColors} dark={props.options.dark} selected={category} onSelect={setCategory} />
     : null;
 
   const isEmpty: boolean = !loading && !error && !items.length;

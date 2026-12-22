@@ -6,7 +6,7 @@ import * as strings from 'NewsWebPartStrings';
 import styles from './News.module.scss';
 import { INewsItem } from '../model/types';
 import { getDisplayDate, isImportant } from '../model/newsLogic';
-import { getCategoryColor } from '../model/colors';
+import { getCategoryColors, ITagColors } from '../model/colors';
 
 export interface INewsDisplayOptions {
   locale: string;
@@ -20,6 +20,8 @@ export interface INewsDisplayOptions {
   showReactions: boolean;
   /** Kategorieschlüssel → Farbname */
   categoryColors?: Record<string, string>;
+  /** Dunkler Bereich oder dunkles Design */
+  dark: boolean;
 }
 
 export function formatDate(date: Date, locale: string, now: Date = new Date()): string {
@@ -65,7 +67,7 @@ export const NewsMeta: React.FC<{ item: INewsItem; options: INewsDisplayOptions 
   }
   const { views, likes, comments } = item.stats || {};
   const count = (value: number, singular: string, plural: string): string =>
-    (value === 1 ? singular : plural).replace('{0}', value.toLocaleString(options.locale));
+    (value === 1 ? singular : plural).replace('{0}', value.toLocaleString(options.locale)).replace(' ', '\u00a0');
   if (options.showViews && views) {
     parts.push(count(views, strings.ViewSingular, strings.ViewPlural));
   }
@@ -80,7 +82,9 @@ export const NewsMeta: React.FC<{ item: INewsItem; options: INewsDisplayOptions 
   const likesElement: JSX.Element | null = reaction(likes, 'Like', strings.LikeSingular, strings.LikePlural);
   const commentsElement: JSX.Element | null = reaction(comments, 'Comment', strings.CommentSingular, strings.CommentPlural);
   return parts.length || likesElement || commentsElement
-    ? <div className={styles.meta}>{parts.length > 0 && <span>{parts.join(' · ')}</span>}{likesElement}{commentsElement}</div>
+    ? <div className={styles.meta}>{parts.length > 0 && <span>{parts.join(' · ')}</span>}
+      {(likesElement || commentsElement) && <span className={styles.reactions}>{likesElement}{commentsElement}</span>}
+    </div>
     : null;
 };
 
@@ -96,8 +100,8 @@ export const NewsOrigin: React.FC<{ item: INewsItem; options: INewsDisplayOption
         ? <span className={styles.orgLabel} title={strings.OrgNewsLabel}>{item.siteTitle}</span>
         : <span className={styles.site}>{item.siteTitle}</span>)}
       {categories.map(c => {
-        const color: string | undefined = getCategoryColor(options.categoryColors, c);
-        return <span key={c} className={styles.category} style={color ? { background: color, borderColor: color, color: '#fff' } : undefined}>{c}</span>;
+        const colors: ITagColors | undefined = getCategoryColors(options.categoryColors, c, options.dark);
+        return <span key={c} className={styles.category} style={colors && { ...colors, borderColor: colors.background }}>{c}</span>;
       })}
     </div>
   ) : null;

@@ -3,6 +3,10 @@
 Nachbau des SharePoint-Webparts «News» mit **Veröffentlichung von/bis**, hub- und tenantweit und inklusive Unternehmensnews.
 SPFx 1.24.2, React 18, Node 22, Build mit Heft.
 
+![Layout «Wichtigste Meldung» mit einer als wichtig markierten Störung, Kategorien und Zahlen](docs/screenshots/wichtigste-meldung.webp)
+
+<sub>Alle Screenshots zeigen den echten Code mit erfundenen Beispieldaten. Schrift und Symbole können in SharePoint leicht abweichen.</sub>
+
 ## Von/Bis
 
 | | Spalte (Standard) | Verhalten |
@@ -49,13 +53,26 @@ Likes und Kommentare kommen direkt aus der Seitenbibliothek. Die Aufrufe stammen
 
 ## Suche
 
+<img src="docs/screenshots/alle-anzeigen.webp" width="420" alt="Seitenpanel «Alle anzeigen» mit Suchfeld, Kategorieauswahl und Treffern zu «anmeldung»">
+
 «Alle anzeigen» durchsucht Titel, Beschreibung, Autor, Website und Kategorien, nicht aber den Seiteninhalt. Alle Wörter müssen vorkommen. Bei den suchbasierten Quellen grenzt der Suchindex vor, dort zählt der Wortanfang.
 
 ## Layouts
 
-Wichtigste Meldung, Liste (auch kompakt), Nebeneinander, Hub-News, Karussell, Kacheln, Filmstreifen.
+Neben «Wichtigste Meldung» (oben) gibt es:
+
+| | |
+|---|---|
+| **Nebeneinander**<br>![Nebeneinander](docs/screenshots/nebeneinander.webp) | **Hub-News**<br>![Hub-News](docs/screenshots/hub-news.webp) |
+| **Kacheln**<br>![Kacheln](docs/screenshots/kacheln.webp) | **Karussell**<br>![Karussell](docs/screenshots/karussell.webp) |
+| **Filmstreifen**<br>![Filmstreifen](docs/screenshots/filmstreifen.webp) | **Liste**<br>![Liste](docs/screenshots/liste.webp) |
+| **Liste kompakt**<br>![Liste kompakt](docs/screenshots/liste-kompakt.webp) | **Dunkler Bereich**<br>![Wichtigste Meldung in einem dunklen Bereich](docs/screenshots/dunkler-bereich.webp) |
+
+Farben folgen dem Design der Website bzw. des Bereichs. Der Kontrastmodus von Windows wird unterstützt.
 
 ## Installation
+
+Das fertige Paket liegt unter [Releases](https://github.com/mozilla0/spfx-news/releases). Selbst bauen:
 
 ```bash
 npm install
@@ -73,3 +90,7 @@ Delegierte Graph-Berechtigungen, im SharePoint Admin Center unter «API-Zugriff�
 - `People.Read` nur für «Empfohlen für den aktuellen Benutzer»
 
 Das Script braucht mit Zertifikat die SharePoint-Anwendungsberechtigung `Sites.FullControl.All`.
+
+## Neue Version veröffentlichen
+
+Version in `package.json` und `config/package-solution.json` erhöhen und auf `main` pushen. Die GitHub Action baut, testet und legt für jede neue Version ein Release mit dem Paket an.
