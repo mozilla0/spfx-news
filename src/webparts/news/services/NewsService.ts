@@ -1,10 +1,11 @@
 import { WebPartContext } from '@microsoft/sp-webpart-base';
 import { MSGraphClientV3, SPHttpClient, SPHttpClientResponse } from '@microsoft/sp-http';
-import { IFieldOption, IHubOption, INewsItem, INewsQuery, INewsResult, INewsStats, ISourceSite, NewsSource } from '../model/types';
+import { IFieldOption, IHubOption, INewsItem, INewsQuery, INewsResult, INewsStats, IPerson, IPropertyValue, ISourceSite, NewsSource } from '../model/types';
 import {
-  buildNewsKql, collapseTranslations, filterSource, getDisplayDate, getGroupId, getNextChange, getPublicationState, matchesAudience,
-  matchesFilter, parseDate, sortNews, toExclusiveEnd, uniqueCategories
+  buildNewsKql, collapseTranslations, getDisplayDate, getGroupId, getNextChange, getPublicationState, matchesAudience,
+  parseDate, sortNews, toExclusiveEnd, uniqueCategories
 } from '../model/newsLogic';
+import { filterSource, getFilterFields, getOldestAllowed, matchesFilter, mayMatchTitle } from '../model/filters';
 
 export interface INewsService {
   load(query: INewsQuery, count: number): Promise<INewsResult>;
@@ -15,7 +16,8 @@ export interface INewsService {
 
 interface ISite { url: string; title?: string; webId?: string; source?: ISourceSite; }
 interface ISiteRef { SiteId: string; WebId: string; }
-interface IUserValue { Title?: string; EMail?: string; Name?: string; }
+/** Im Versionsverlauf heissen die Angaben zu Personen `LookupValue` und `Email`. */
+interface IUserValue { Title?: string; EMail?: string; Name?: string; LookupValue?: string; Email?: string; }
 interface IField { InternalName: string; EntityPropertyName: string; Title: string; TypeAsString: string; SchemaXml: string; }
 type Row = Record<string, unknown>;
 interface IPage { value: Row[]; 'odata.nextLink'?: string; '@odata.nextLink'?: string; }
@@ -30,6 +32,7 @@ interface IRun {
   query: INewsQuery;
   count: number;
   now: Date;
+  user: IPerson;
   isEligible: (item: INewsItem) => boolean;
   orgWebIds: Set<string>;
   items: INewsItem[];
@@ -92,12 +95,15 @@ export class NewsService implements INewsService {
     }
 
     const now: Date = new Date();
+    const { email, loginName, displayName } = this._context.pageContext.user;
+    const user: IPerson = { name: displayName || '', email: email || '', login: loginName || '' };
     const run: IRun = {
+      user,
       query,
       // Ein Beitrag mehr als nötig, um «Mehr anzeigen» zu erkennen
       count: count + 1,
       now,
-      isEligible: item => matchesFilter(item, query.filter, now) && (!query.audienceTargeting || matchesAudience(item, groupIds)),
+      isEligible: item => matchesFilter(item, query.filter, now, user) && (!query.audienceTargeting || matchesAudience(item, groupIds)),
       orgWebIds: new Set(orgSites.map(s => s.WebId.toLowerCase())),
       items: [],
       categoryChoices: [],
@@ -238,7 +244,8 @@ export class NewsService implements INewsService {
       authorEmails,
       siteIds: query.source === 'organization' || query.source === 'recommended' ? orgSites.map(s => s.SiteId) : [],
       excludedSites: query.excludedSites,
-      search: query.filter.search
+      search: query.filter.search,
+      modifiedSince: getOldestAllowed(query.filter, 'changed', run.now)
     });
 
     // Angeheftete Beiträge gezielt laden, sie können beliebig alt sein
@@ -249,7 +256,6 @@ export class NewsService implements INewsService {
     const seen: Set<string> = new Set(pinned.map(candidateKey));
     let pending: ICandidate[] = pinned;
     const batchSize: number = Math.max(8, Math.ceil(run.count * 1.5));
-    const titleFilter: string = (query.filter.title || '').trim().toLocaleLowerCase();
 
     for (let start: number = 0; start < MAX_CANDIDATES; start += SEARCH_PAGE) {
       const { rows, total } = await this._search(kql, start);
@@ -261,7 +267,7 @@ export class NewsService implements INewsService {
         };
         const key: string = candidateKey(candidate);
         if (candidate.site.url && candidate.id && !seen.has(key)
-          && (!titleFilter || candidate.title.toLocaleLowerCase().indexOf(titleFilter) !== -1)) {
+          && mayMatchTitle(candidate.title, query.filter)) {
           seen.add(key);
           pending.push(candidate);
         }
@@ -475,13 +481,13 @@ export class NewsService implements INewsService {
 
   /** Lädt entweder bestimmte Seiten (`ids`) oder die neuesten, bis genügend sichtbare zusammen sind. */
   private async _loadSite(run: IRun, site: ISite, ids: number[] | undefined, pageSize: number): Promise<ISiteResult> {
-    const { query, count, isEligible, now } = run;
+    const { query, count, isEligible, now, user } = run;
     const { source } = site;
-    const sourceFieldName: string | undefined = source?.filter.fieldValue ? source.field || query.categoryField : undefined;
+    const filterNames: string[] = [...getFilterFields(query.filter), ...getFilterFields(source?.filter)];
     const list: string = this._listUrl(site.url);
     const names: string[] = [
       AUDIENCE_FIELD, BYLINE_FIELD, SOURCE_URL_FIELD, IS_TRANSLATION_FIELD, TRANSLATION_LANGUAGE_FIELD, TRANSLATION_SOURCE_FIELD,
-      query.fromField, query.untilField, query.importantField, query.filterField, query.categoryField, sourceFieldName
+      query.fromField, query.untilField, query.importantField, query.categoryField, ...filterNames
     ].filter((n, i, all): n is string => !!n && all.indexOf(n) === i);
     const [fields, web] = await Promise.all([
       this._cached(`fields|${site.url.toLowerCase()}|${names.join(',')}`, async () => {
@@ -501,9 +507,8 @@ export class NewsService implements INewsService {
     const from: IField | undefined = field(query.fromField);
     const until: IField | undefined = field(query.untilField);
     const importantField: IField | undefined = field(query.importantField);
-    const filterField: IField | undefined = field(query.filterField);
+    const filterFields: IField[] = fields.filter(f => filterNames.indexOf(f.InternalName) !== -1);
     const categoryField: IField | undefined = field(query.categoryField);
-    const sourceField: IField | undefined = field(sourceFieldName);
     if (categoryField) {
       run.categoryChoices.push(...readChoices(categoryField.SchemaXml));
     }
@@ -516,29 +521,28 @@ export class NewsService implements INewsService {
     const translationSource: IField | undefined = field(TRANSLATION_SOURCE_FIELD);
 
     const select: string[] = [
-      'Id', 'Title', 'Description', 'BannerImageUrl', 'FileRef', 'FirstPublishedDate', 'Created', 'OData__UIVersionString', 'Author/Title', 'Author/EMail',
-      'File/UniqueId'
+      'Id', 'Title', 'Description', 'BannerImageUrl', 'FileRef', 'FirstPublishedDate', 'Created', 'OData__UIVersionString', 'Author/Title', 'Author/EMail', 'Author/Name',
+      'Editor/Title', 'Editor/EMail', 'Editor/Name', 'Modified', 'File/UniqueId'
     ];
-    const expand: string[] = ['Author', 'File'];
-    for (const scalar of [from, until, importantField, sourceUrl, filterField, categoryField, sourceField, isTranslation, translationLanguage, translationSource]) {
+    const expand: string[] = ['Author', 'Editor', 'File'];
+    for (const scalar of [from, until, importantField, sourceUrl, categoryField, isTranslation, translationLanguage, translationSource, ...filterFields]) {
       if (scalar && select.indexOf(scalar.EntityPropertyName) === -1) {
         select.push(scalar.EntityPropertyName);
       }
     }
     if (byline) {
-      select.push(`${byline.EntityPropertyName}/Title`, `${byline.EntityPropertyName}/EMail`);
+      select.push(`${byline.EntityPropertyName}/Title`, `${byline.EntityPropertyName}/EMail`, `${byline.EntityPropertyName}/Name`);
       expand.push(byline.EntityPropertyName);
     }
     if (audience) {
       select.push(`${audience.EntityPropertyName}/Name`);
       expand.push(audience.EntityPropertyName);
     }
-    if ([filterField, categoryField, sourceField].some(f => f?.TypeAsString === 'TaxonomyFieldType')) {
+    if ([categoryField, ...filterFields].some(f => f?.TypeAsString === 'TaxonomyFieldType')) {
       select.push('TaxCatchAll/ID', 'TaxCatchAll/Term');
       expand.push('TaxCatchAll');
     }
 
-    const sourceValues: Map<string, string[]> = new Map();
     const toItem = async (row: Row): Promise<INewsItem | undefined> => {
       const [major, minor] = String(row.OData__UIVersionString || '').split('.').map(Number);
       if (!major) {
@@ -557,12 +561,12 @@ export class NewsService implements INewsService {
       const people: IUserValue[] = bylineUsers.length ? bylineUsers : [author];
       const external: string = readUrl(read(sourceUrl));
       const translated: boolean = !!isTranslation && row[isTranslation.EntityPropertyName] === true;
-      const key: string = `${site.url.toLowerCase()}|${row.Id}`;
-      if (sourceField) {
-        sourceValues.set(key, readFilterValues(row, published, sourceField));
-      }
+      const properties: Record<string, IPropertyValue> = {};
+      filterFields.forEach(f => {
+        properties[f.InternalName] = { type: f.TypeAsString, values: readFilterValues(row, published, f) };
+      });
       return {
-        key,
+        key: `${site.url.toLowerCase()}|${row.Id}`,
         id: row.Id as number,
         siteUrl: site.url,
         siteTitle: web.Title,
@@ -575,6 +579,9 @@ export class NewsService implements INewsService {
         isExternal: !!external,
         author: people.map(p => p.Title).filter(t => t).join(', '),
         authorSearch: [...people, author].map(p => `${p.Title || ''} ${p.EMail || ''}`).join(' '),
+        creators: [...people, author].map(toPerson),
+        editors: [toPerson((minor && (published.Editor as IUserValue)) || (row.Editor as IUserValue) || {})],
+        modified: parseDate(published.Modified) || parseDate(row.Modified) || firstPublished,
         firstPublished,
         from: parseDate(read(from)),
         until: toExclusiveEnd(parseDate(read(until)), isDateOnly(until)),
@@ -582,7 +589,7 @@ export class NewsService implements INewsService {
         audiences: audience
           ? toArray<IUserValue>(row[audience.EntityPropertyName]).map(u => getGroupId(u.Name) || 'unbekannt')
           : [],
-        filterValues: filterField ? readFilterValues(row, published, filterField) : [],
+        properties,
         categories: categoryField ? readFilterValues(row, published, categoryField) : [],
         uniqueId: String((row.File as { UniqueId?: string } | undefined)?.UniqueId || row.Id),
         translationLanguage: translated && translationLanguage ? String(row[translationLanguage.EntityPropertyName] || '') : undefined,
@@ -590,8 +597,10 @@ export class NewsService implements INewsService {
       };
     };
 
-    const bySource = (items: INewsItem[]): INewsItem[] => source ? filterSource(items, sourceValues, source.filter, now) : items;
-    const maxDays: number = Math.min(query.filter.lastDays || Infinity, source?.filter.lastDays || Infinity);
+    const bySource = (items: INewsItem[]): INewsItem[] => source ? filterSource(items, source.filter, now, user) : items;
+    const oldestAllowed: number = Math.max(
+      ...[query.filter, source?.filter].map(f => getOldestAllowed(f, 'added', now)?.getTime() || 0)
+    );
     const siteKey: string = `${site.url.toLowerCase()}|`;
     const openPins: Set<string> = new Set(query.pins.filter(p => p && p.indexOf(siteKey) === 0));
     const items: INewsItem[] = [];
@@ -621,10 +630,9 @@ export class NewsService implements INewsService {
         }
       }
       const visibleCount: number = bySource(items).filter(i => isEligible(i) && getPublicationState(i, now) === 'visible').length;
-      // Bei «letzte x Tage» sind ältere Seiten nicht mehr relevant
+      // Bei «kürzlich hinzugefügt» sind ältere Seiten nicht mehr relevant
       const oldest: INewsItem | undefined = items[items.length - 1];
-      const tooOld: boolean = maxDays !== Infinity && !!oldest
-        && getDisplayDate(oldest).getTime() < now.getTime() - maxDays * 86400000;
+      const tooOld: boolean = !!oldest && getDisplayDate(oldest).getTime() < oldestAllowed;
       url = (visibleCount >= count || tooOld) && !openPins.size ? undefined : data['@odata.nextLink'] || data['odata.nextLink'];
     }
     const known: Set<string> = new Set(items.map(i => i.key));
@@ -672,6 +680,10 @@ function setToArray(set: Set<string>): string[] {
   const values: string[] = [];
   set.forEach(v => values.push(v));
   return values;
+}
+
+function toPerson(user: IUserValue): IPerson {
+  return { name: user.Title || user.LookupValue || '', email: user.EMail || user.Email || '', login: user.Name || '' };
 }
 
 function toArray<T>(value: unknown): T[] {

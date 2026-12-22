@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { DisplayMode, Version } from '@microsoft/sp-core-library';
 import {
   type IPropertyPaneConfiguration, type IPropertyPaneDropdownOption, type IPropertyPaneField, type IPropertyPaneGroup,
-  PropertyPaneButton, PropertyPaneButtonType, PropertyPaneCheckbox, PropertyPaneDropdown, PropertyPaneLabel, PropertyPaneSlider, PropertyPaneTextField, PropertyPaneToggle
+  PropertyPaneButton, PropertyPaneButtonType, PropertyPaneCheckbox, PropertyPaneDropdown, PropertyPaneHorizontalRule, PropertyPaneLabel, PropertyPaneSlider, PropertyPaneTextField, PropertyPaneToggle
 } from '@microsoft/sp-property-pane';
 import { BaseClientSideWebPart } from '@microsoft/sp-webpart-base';
 import { type IReadonlyTheme } from '@microsoft/sp-component-base';
@@ -13,19 +13,19 @@ import type { IPartialTheme } from '@fluentui/react';
 import * as strings from 'NewsWebPartStrings';
 import News, { type INewsProps } from './components/News';
 import { getItemCount } from './components/NewsLayouts';
-import { type IFieldOption, type IHubOption, type INewsItem, type INewsQuery, type ISourceSite, type NewsLayout, type NewsSource } from './model/types';
+import { type FilterCombine, type FilterOperator, type FilterRule, type IFieldOption, type IHubOption, type INewsItem, type INewsQuery, type ISourceSite, type NewsLayout, type NewsSource } from './model/types';
 import { parseSiteUrls, uniqueCategories } from './model/newsLogic';
+import {
+  DEFAULT_PERIOD, getOperators, type IFilterEntry, type ILegacyFilter, migrateFilter, needsValue, PERIODS, toFilter
+} from './model/filters';
 import { CATEGORY_COLOR_NAMES, getCategoryKey, getImportantColors, type ITagColors } from './model/colors';
 import { NewsService } from './services/NewsService';
 
 /** Eintrag unter «Ausgewählte Websites» */
 export interface ISiteEntry {
   url?: string;
-  field?: string;
-  value?: string;
-  title?: string;
-  author?: string;
-  days?: number;
+  filters?: IFilterEntry[];
+  filterCombine?: FilterCombine;
 }
 
 export interface INewsWebPartProps {
@@ -61,9 +61,12 @@ export interface INewsWebPartProps {
   fromField: string;
   untilField: string;
   importantField?: string;
+  filters?: IFilterEntry[];
+  filterCombine?: FilterCombine;
+  /** Bis Version 1.2: feste Filterfelder, werden beim Laden nach `filters` übernommen */
   filterTitle?: string;
   filterAuthor?: string;
-  filterDays: number;
+  filterDays?: number;
   filterField?: string;
   filterValue?: string;
   audienceTargeting: boolean;
@@ -72,7 +75,8 @@ export interface INewsWebPartProps {
 }
 
 const NATIVE_FROM_FIELD: string = 'PublishStartDate';
-const FILTERABLE_TYPES: string[] = ['Text', 'Choice', 'MultiChoice', 'Number', 'TaxonomyFieldType', 'TaxonomyFieldTypeMulti'];
+const CATEGORY_TYPES: string[] = ['Text', 'Choice', 'MultiChoice', 'TaxonomyFieldType', 'TaxonomyFieldTypeMulti'];
+const FILTERABLE_TYPES: string[] = [...CATEGORY_TYPES, 'Number', 'Boolean', 'DateTime'];
 const SEARCH_SOURCES: NewsSource[] = ['hub', 'selectedHubs', 'organization', 'recommended', 'tenant'];
 
 export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps> {
@@ -143,7 +147,19 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
       this.properties.sites = parseSiteUrls(this.properties.selectedSites, this._origin).map(url => ({ url }));
       this.properties.selectedSites = undefined;
     }
+    this._migrateFilters();
     this._service = new NewsService(this.context, this.displayMode !== DisplayMode.Edit);
+  }
+
+  private _migrateFilters(): void {
+    const p: INewsWebPartProps = this.properties;
+    if (!p.filters) {
+      p.filters = migrateFilter({ title: p.filterTitle, author: p.filterAuthor, days: p.filterDays, field: p.filterField, value: p.filterValue });
+      p.filterTitle = p.filterAuthor = p.filterDays = p.filterField = p.filterValue = undefined;
+    }
+    p.sites = p.sites?.map(site => site.filters
+      ? site
+      : { url: site.url, filters: migrateFilter(site as ILegacyFilter, p.categoryField) });
   }
 
   protected onDisplayModeChanged(): void {
@@ -193,13 +209,7 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
       if (url) {
         sites.push({
           url,
-          field: entry.field || undefined,
-          filter: {
-            title: entry.title || undefined,
-            author: entry.author || undefined,
-            lastDays: entry.days || undefined,
-            fieldValue: entry.value || undefined
-          }
+          filter: toFilter(entry.filters, entry.filterCombine)
         });
       }
     });
@@ -222,14 +232,8 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
       fromField: p.fromField || undefined,
       untilField: p.untilField || undefined,
       importantField: p.importantField || undefined,
-      filterField: p.filterField && p.filterValue ? p.filterField : undefined,
       categoryField: p.categoryField || undefined,
-      filter: {
-        title: p.filterTitle || undefined,
-        author: p.filterAuthor || undefined,
-        lastDays: p.filterDays || undefined,
-        fieldValue: (p.filterField && p.filterValue) || undefined
-      },
+      filter: toFilter(p.filters, p.filterCombine),
       audienceTargeting: p.audienceTargeting,
       pins
     };
@@ -267,6 +271,19 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
   }
 
   protected onPropertyPaneFieldChanged(propertyPath: string): void {
+    const filter: RegExpExecArray | null = /^(?:sites\[(\d+)\]\.)?filters\[(\d+)\]\.(type|field|period|operator|person)$/.exec(propertyPath);
+    if (filter) {
+      const entries: IFilterEntry[] = (filter[1] ? this.properties.sites?.[Number(filter[1])].filters : this.properties.filters) || [];
+      const index: number = Number(filter[2]);
+      const { type, field } = entries[index];
+      // Eingaben der vorherigen Auswahl nicht stehen lassen
+      if (filter[3] === 'type') {
+        entries[index] = { type };
+      } else if (filter[3] === 'field') {
+        entries[index] = { type, field, operator: getOperators(this._getFieldType(field, filter[1]))[0] };
+      }
+      this.context.propertyPane.refresh();
+    }
     if (propertyPath === 'source') {
       if (this.properties.source === 'selectedSites' && !this.properties.sites?.length) {
         this.properties.sites = [{}];
@@ -307,7 +324,8 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
     return {
       pages: [
         { header: { description: strings.PageSource }, groups: [this._getSourceGroup(), ...this._getSiteGroups(), this._getLayoutGroup(), this._getDisplayGroup()] },
-        { header: { description: strings.PagePublishing }, groups: [this._getPublishingGroup(), this._getCategoryGroup(), this._getFilterGroup()] },
+        { header: { description: strings.PagePublishing }, groups: [this._getPublishingGroup(), this._getCategoryGroup()] },
+        { header: { description: strings.PageFilter }, groups: this._getFilterGroups() },
         { header: { description: strings.PageOrganize }, groups: [this._getPinsGroup()] }
       ]
     };
@@ -367,14 +385,10 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
         groupName: strings.SiteGroup.replace('{0}', `${i + 1}`),
         groupFields: [
           PropertyPaneTextField(path('url'), { label: strings.SiteUrlLabel, placeholder: '/sites/news', deferredValidationTime: 800 }),
-          PropertyPaneDropdown(path('field'), {
-            label: strings.SiteFieldLabel,
-            options: this._fieldOptions(FILTERABLE_TYPES, entry.field, [{ key: '', text: strings.SiteFieldDefault }], fields)
-          }),
-          PropertyPaneTextField(path('value'), { label: strings.FilterValueLabel, deferredValidationTime: 500 }),
-          PropertyPaneTextField(path('title'), { label: strings.FilterTitleLabel, deferredValidationTime: 500 }),
-          PropertyPaneTextField(path('author'), { label: strings.FilterAuthorLabel, deferredValidationTime: 500 }),
-          PropertyPaneSlider(path('days'), { label: strings.FilterDaysLabel, min: 0, max: 365, step: 1 }),
+          ...this._getFilterFields(`sites[${i}].`, entry, fields, filters => this._changeSites(
+            sites.map((site, index) => index === i ? { ...site, filters } : site)
+          )),
+          PropertyPaneHorizontalRule(),
           PropertyPaneButton('', {
             text: strings.RemoveSite, icon: 'Delete', buttonType: PropertyPaneButtonType.Command,
             onClick: () => this._changeSites(sites.filter((_, index) => index !== i))
@@ -407,7 +421,7 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
       groupName: strings.GroupCategories,
       groupFields: [
         PropertyPaneDropdown('categoryField', {
-          label: strings.CategoryFieldLabel, options: this._fieldOptions(FILTERABLE_TYPES, categoryField, [{ key: '', text: strings.FieldNone }], fields)
+          label: strings.CategoryFieldLabel, options: this._fieldOptions(CATEGORY_TYPES, categoryField, [{ key: '', text: strings.FieldNone }], fields)
         }),
         ...(categoryField ? [
           this._toggle('showCategory', strings.ShowCategoryLabel),
@@ -510,21 +524,126 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
     };
   }
 
-  private _getFilterGroup(): IPropertyPaneGroup {
-    const { filterField } = this.properties;
-    return {
-      groupName: strings.GroupFilter,
-      groupFields: [
-        PropertyPaneTextField('filterTitle', { label: strings.FilterTitleLabel, deferredValidationTime: 500 }),
-        PropertyPaneTextField('filterAuthor', { label: strings.FilterAuthorLabel, deferredValidationTime: 500 }),
-        PropertyPaneSlider('filterDays', { label: strings.FilterDaysLabel, min: 0, max: 365, step: 1 }),
-        PropertyPaneDropdown('filterField', {
-          label: strings.FilterFieldLabel, options: this._fieldOptions(FILTERABLE_TYPES, filterField, [{ key: '', text: strings.FieldNone }])
-        }),
-        ...(filterField ? [PropertyPaneTextField('filterValue', { label: strings.FilterValueLabel, deferredValidationTime: 500 })] : []),
-        this._toggle('audienceTargeting', strings.AudienceLabel)
-      ]
-    };
+  private _getFieldType(name: string | undefined, siteIndex?: string): string | undefined {
+    const url: string | undefined = siteIndex && parseSiteUrls(this.properties.sites?.[Number(siteIndex)].url, this._origin)[0];
+    const fields: IFieldOption[] = (url && this._siteFields.get(url)) || this._fields;
+    return fields.filter(f => f.internalName === name)[0]?.type;
+  }
+
+  private _getFilterGroups(): IPropertyPaneGroup[] {
+    return [
+      {
+        groupName: strings.GroupFilter,
+        groupFields: this._getFilterFields('', this.properties, this._fields, filters => {
+          this.properties.filters = filters;
+          this.context.propertyPane.refresh();
+          this.render();
+        })
+      },
+      { groupName: strings.GroupAudience, groupFields: [this._toggle('audienceTargeting', strings.AudienceLabel)] }
+    ];
+  }
+
+  /** Filterliste mit «Filter hinzufügen», gemeinsam für das ganze Webpart und für einzelne Websites */
+  private _getFilterFields(
+    prefix: string, owner: { filters?: IFilterEntry[] }, columns: IFieldOption[], change: (filters: IFilterEntry[]) => void
+  ): IPropertyPaneField<unknown>[] {
+    const entries: IFilterEntry[] = owner.filters || [];
+    const fields: IPropertyPaneField<unknown>[] = [];
+    if (entries.length > 1) {
+      const combine: { key: FilterCombine; text: string }[] = [
+        { key: 'auto', text: strings.CombineAuto }, { key: 'all', text: strings.CombineAll }, { key: 'any', text: strings.CombineAny }
+      ];
+      fields.push(PropertyPaneDropdown(`${prefix}filterCombine`, { label: strings.CombineLabel, selectedKey: 'auto', options: combine }));
+    }
+    entries.forEach((entry, i) => {
+      if (i || entries.length > 1) {
+        fields.push(PropertyPaneHorizontalRule());
+      }
+      fields.push(...this._getFilterEntry(`${prefix}filters[${i}].`, entry, i, columns));
+      fields.push(PropertyPaneButton('', {
+        text: strings.RemoveFilter, icon: 'Delete', buttonType: PropertyPaneButtonType.Command,
+        onClick: () => change(entries.filter((_, index) => index !== i))
+      }));
+    });
+    fields.push(PropertyPaneButton('', {
+      text: strings.AddFilter, icon: 'Filter', buttonType: PropertyPaneButtonType.Command, onClick: () => change([...entries, { type: 'title' }])
+    }));
+    return fields;
+  }
+
+  private _getFilterEntry(path: string, entry: IFilterEntry, index: number, columns: IFieldOption[]): IPropertyPaneField<unknown>[] {
+    const types: { key: FilterRule['type']; text: string }[] = [
+      { key: 'title', text: strings.FilterTitle },
+      { key: 'added', text: strings.FilterAdded },
+      { key: 'changed', text: strings.FilterChanged },
+      { key: 'createdBy', text: strings.FilterCreatedBy },
+      { key: 'modifiedBy', text: strings.FilterModifiedBy },
+      { key: 'property', text: strings.FilterFieldLabel }
+    ];
+    const fields: IPropertyPaneField<unknown>[] = [
+      PropertyPaneDropdown(`${path}type`, { label: strings.FilterLabel.replace('{0}', `${index + 1}`), options: types })
+    ];
+    const text = (label: string): IPropertyPaneField<unknown> => PropertyPaneTextField(`${path}text`, { label, deferredValidationTime: 500 });
+    switch (entry.type) {
+      case 'added':
+      case 'changed':
+        fields.push(PropertyPaneDropdown(`${path}period`, {
+          label: strings.PeriodLabel,
+          selectedKey: entry.period || DEFAULT_PERIOD,
+          options: [
+            ...PERIODS.map(days => ({ key: `${days}`, text: days ? strings.PeriodDays.replace('{0}', `${days}`) : strings.PeriodToday })),
+            { key: 'custom', text: strings.PeriodCustom }
+          ]
+        }));
+        if (entry.period === 'custom') {
+          fields.push(PropertyPaneSlider(`${path}days`, { label: strings.DaysLabel, min: 1, max: 365, step: 1 }));
+        }
+        break;
+      case 'createdBy':
+      case 'modifiedBy':
+        fields.push(PropertyPaneDropdown(`${path}person`, {
+          label: strings.PersonLabel,
+          selectedKey: entry.person || 'text',
+          options: [{ key: 'text', text: strings.PersonText }, { key: 'me', text: strings.PersonMe }]
+        }));
+        if (entry.person !== 'me') {
+          fields.push(text(strings.PersonTextLabel));
+        }
+        break;
+      case 'property': {
+        const type: string | undefined = columns.filter(c => c.internalName === entry.field)[0]?.type;
+        const operators: FilterOperator[] = getOperators(type);
+        const operator: FilterOperator = entry.operator || operators[0];
+        const names: Record<FilterOperator, string> = {
+          eq: strings.OperatorEq, ne: strings.OperatorNe, contains: strings.OperatorContains, yes: strings.OperatorYes, no: strings.OperatorNo,
+          ge: type === 'DateTime' ? strings.OperatorFrom : strings.OperatorGe,
+          le: type === 'DateTime' ? strings.OperatorUntil : strings.OperatorLe,
+          empty: strings.OperatorEmpty, notEmpty: strings.OperatorNotEmpty
+        };
+        fields.push(PropertyPaneDropdown(`${path}field`, {
+          label: strings.ColumnLabel, options: this._fieldOptions(FILTERABLE_TYPES, entry.field, [], columns)
+        }));
+        if (entry.field) {
+          fields.push(PropertyPaneDropdown(`${path}operator`, {
+            label: strings.OperatorLabel,
+            selectedKey: operator,
+            options: [...operators, ...(operators.indexOf(operator) === -1 ? [operator] : [])].map(o => ({ key: o, text: names[o] }))
+          }));
+          if (needsValue(operator)) {
+            const single: boolean = operator === 'contains' || operator === 'ge' || operator === 'le';
+            fields.push(PropertyPaneTextField(`${path}value`, {
+              label: type === 'DateTime' ? strings.DateValueLabel : single ? strings.SingleValueLabel : strings.FilterValueLabel,
+              deferredValidationTime: 500
+            }));
+          }
+        }
+        break;
+      }
+      default:
+        fields.push(text(strings.FilterTitleText));
+    }
+    return fields;
   }
 
   private _getPinsGroup(): IPropertyPaneGroup {

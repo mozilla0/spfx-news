@@ -22,7 +22,7 @@ SPFx 1.24.2, React 18, Node 22, Build mit Heft.
 
 ## Wichtige Meldungen
 
-Bis zum Datum in der Spalte `NewsWichtigBis` steht ein Beitrag zuoberst, vor den angehefteten, und ist rot markiert. Danach reiht er sich normal ein. Von/Bis, Zielgruppen und Filter gelten weiterhin, ausser der Altersfilter.
+Bis zum Datum in der Spalte `NewsWichtigBis` steht ein Beitrag zuoberst, vor den angehefteten, und ist rot markiert. Danach reiht er sich normal ein. Von/Bis, Zielgruppen und Filter gelten weiterhin, ausser den Zeitraum-Filtern.
 Bei direkt gelesenen Websites werden wichtige Meldungen immer gefunden. Bei den suchbasierten Quellen gilt das für alle Websites, aus denen gerade News geladen werden. Eine ältere wichtige Meldung aus einer sonst ruhigen Website kann fehlen.
 Das Script legt die Spalte mit `-WithImportant` an.
 
@@ -33,14 +33,41 @@ Das Script legt die Spalte mit `-WithImportant` an.
 | Gesamter Tenant, Empfohlen, Unternehmensnews, Hub, ausgewählte Hubs | Suche liefert die Kandidaten, Inhalte und Von/Bis kommen live aus der Website |
 | Diese, ausgewählte, gefolgte Websites | direkt aus der Seitenbibliothek |
 
-«Ausgewählte Websites» kommt ohne Suchindex aus. Jede Website hat dort einen eigenen Filter (Spalte und Werte, Titel, Autor, Alter).
-Dieselbe Website darf mehrfach mit verschiedenen Filtern vorkommen, die Treffer werden zusammengeführt. Die Filter auf Seite 2 gelten zusätzlich für alle Quellen.
+«Ausgewählte Websites» kommt ohne Suchindex aus. Jede Website hat dort eigene [Filter](#filter).
+Dieselbe Website darf mehrfach mit verschiedenen Filtern vorkommen, die Treffer werden zusammengeführt. Die Filter auf Seite 3 gelten zusätzlich für alle Quellen.
 
 Neue Beiträge erscheinen bei den suchbasierten Quellen erst nach der Indexierung. Websites, die von der Suche ausgeschlossen sind, fehlen dort.
 **Empfohlen für den aktuellen Benutzer:** Beiträge von Personen aus dem Arbeitsumfeld (Graph `/me/people`), aus den ersten 20 gefolgten Websites und aus Unternehmensnews, neueste zuerst.
 Häufig besuchte Websites wertet das Original zusätzlich aus. Hier fehlen sie, weil Graph dafür `Sites.Read.All` verlangt. Ohne persönliche Merkmale erscheinen die neuesten News des Tenants.
 
 Grenzen: 500 Suchtreffer bzw. 100 Websites. Multi-Geo wird nicht unterstützt.
+
+## Filter
+
+<img src="docs/screenshots/einstellungen-filter.webp" width="260" align="right" alt="Seite 3 der Einstellungen mit vier Filtern und der Verknüpfung">
+
+Mit «Filter hinzufügen» lassen sich beliebig viele Filter kombinieren, für alle Quellen oder pro ausgewählte Website:
+
+| Filter | Möglichkeiten |
+|---|---|
+| Titel enthält | Text |
+| Kürzlich hinzugefügt | heute, letzte 7, 30, 90, 365 oder eigene Anzahl Tage |
+| Kürzlich geändert | gleich |
+| Erstellt von, Geändert von | Name oder E-Mail, oder aktueller Benutzer; «Erstellt von» beachtet auch die Autorenzeile |
+| Seiteneigenschaft | Text, Auswahl, verwaltete Metadaten, Zahl, Ja/Nein und Datum |
+
+**Bedingungen bei Seiteneigenschaften:** ist, ist nicht, enthält, mindestens/höchstens, ab/bis und mit, ist leer, ist nicht leer, Ja, Nein. Mehrere Werte mit Strichpunkt trennen. Beim Datum geht auch «heute».
+
+**Verknüpfung:**
+
+- **Automatisch:** gleiche Art mit ODER, verschiedene mit UND, wie im Original. Jede Spalte zählt als eigene Art. «Ist nicht» sowie Bereiche gelten immer mit UND.
+- **Alle** (UND) oder **mindestens einer** (ODER)
+
+Fehlt eine Spalte auf einer Website, gilt sie dort als leer. Unvollständige Filter werden ignoriert. Wichtige Meldungen sind von «kürzlich hinzugefügt» und «kürzlich geändert» ausgenommen.
+Anders als im Original gelten Filter und Zielgruppen auch für angeheftete Beiträge.
+Zur Auswahl stehen die Spalten der aktuellen Website, bei einzelnen Websites jene der angegebenen Website.
+
+<br clear="right">
 
 ## Kategorien
 
@@ -72,11 +99,11 @@ Farben folgen dem Design der Website bzw. des Bereichs. Der Kontrastmodus von Wi
 
 ## Einstellungen
 
-Der Eigenschaftenbereich hat drei Seiten. Bei «Ausgewählte Websites» kommt pro Website eine eigene Gruppe mit Filter dazu.
+Der Eigenschaftenbereich hat vier Seiten. Bei «Ausgewählte Websites» kommt pro Website eine eigene Gruppe mit Filtern dazu. Seite 3 ist unter [Filter](#filter) abgebildet.
 
-| 1: Quelle, Layout, Anzeige | 1: mit ausgewählten Websites | 2: Von/Bis, Kategorien, Filter | 3: Beiträge anordnen |
+| 1: Quelle, Layout, Anzeige | 1: mit ausgewählten Websites | 2: Von/Bis und Kategorien | 4: Beiträge anordnen |
 |---|---|---|---|
-| <img src="docs/screenshots/einstellungen-quelle.webp" width="220" alt="Seite 1 mit Newsquelle, Layout und Anzeigeoptionen"> | <img src="docs/screenshots/einstellungen-websites.webp" width="220" alt="Seite 1 mit zwei Websites, je mit URL und eigenem Filter"> | <img src="docs/screenshots/einstellungen-veroeffentlichung.webp" width="220" alt="Seite 2 mit Spalten für Von, Bis und Wichtig, Kategoriefarben und Filtern"> | <img src="docs/screenshots/einstellungen-anordnen.webp" width="220" alt="Seite 3 mit einem Beitrag, der an Position 2 angeheftet ist"> |
+| <img src="docs/screenshots/einstellungen-quelle.webp" width="220" alt="Seite 1 mit Newsquelle, Layout und Anzeigeoptionen"> | <img src="docs/screenshots/einstellungen-websites.webp" width="220" alt="Seite 1 mit zwei Websites, je mit URL und eigenen Filtern"> | <img src="docs/screenshots/einstellungen-veroeffentlichung.webp" width="220" alt="Seite 2 mit Spalten für Von, Bis und Wichtig sowie Kategoriefarben"> | <img src="docs/screenshots/einstellungen-anordnen.webp" width="220" alt="Seite 4 mit einem Beitrag, der an Position 2 angeheftet ist"> |
 
 <sub>Felder und Texte stammen aus dem echten Code, der Rahmen von SharePoint ist nachgebildet.</sub>
 

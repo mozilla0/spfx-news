@@ -19,8 +19,12 @@ export interface INewsItem {
   pageUrl: string;
   isExternal: boolean;
   author: string;
-  /** Name und E-Mail des Erstellers bzw. der Autorenzeile, für den Filter */
+  /** Name und E-Mail von Ersteller und Autorenzeile, für die Suche */
   authorSearch: string;
+  /** Ersteller und Personen der Autorenzeile */
+  creators: IPerson[];
+  editors: IPerson[];
+  modified: Date;
   /** Erstveröffentlichung durch SharePoint */
   firstPublished: Date;
   /** Sichtbar ab (einschliesslich); leer = sofort */
@@ -29,8 +33,8 @@ export interface INewsItem {
   until?: Date;
   /** Entra-Gruppen-IDs der Zielgruppen, klein geschrieben */
   audiences: string[];
-  /** Werte der gewählten Filterspalte */
-  filterValues: string[];
+  /** Werte der gefilterten Spalten, nach internem Namen; fehlende Spalten fehlen */
+  properties: Record<string, IPropertyValue>;
   categories: string[];
   /** Bis zu diesem Zeitpunkt (ausschliesslich) zuoberst und hervorgehoben */
   importantUntil?: Date;
@@ -48,11 +52,33 @@ export interface INewsStats {
   comments?: number;
 }
 
+export interface IPerson {
+  name: string;
+  email: string;
+  login: string;
+}
+
+export interface IPropertyValue {
+  /** SharePoint-Spaltentyp, z. B. `Choice` */
+  type: string;
+  values: string[];
+}
+
+export type FilterOperator = 'eq' | 'ne' | 'contains' | 'ge' | 'le' | 'yes' | 'no' | 'empty' | 'notEmpty';
+
+export type FilterRule =
+  | { type: 'title'; text: string }
+  /** `days: 0` = heute */
+  | { type: 'added' | 'changed'; days: number }
+  | { type: 'createdBy' | 'modifiedBy'; me: boolean; text?: string }
+  | { type: 'property'; field: string; operator: FilterOperator; value: string };
+
+/** `auto` = gleiche Art ODER, verschiedene UND */
+export type FilterCombine = 'auto' | 'all' | 'any';
+
 export interface INewsFilter {
-  title?: string;
-  author?: string;
-  lastDays?: number;
-  fieldValue?: string;
+  rules: FilterRule[];
+  combine: FilterCombine;
   /** Von Besuchenden gewählte Kategorie */
   category?: string;
   /** Suchwörter aus «Alle anzeigen», alle müssen vorkommen */
@@ -62,8 +88,6 @@ export interface INewsFilter {
 /** Direkt gelesene Website mit eigenem Filter */
 export interface ISourceSite {
   url: string;
-  /** Spalte für `filter.fieldValue`; leer = Kategoriespalte */
-  field?: string;
   filter: INewsFilter;
 }
 
@@ -75,7 +99,6 @@ export interface INewsQuery {
   fromField?: string;
   untilField?: string;
   importantField?: string;
-  filterField?: string;
   categoryField?: string;
   filter: INewsFilter;
   audienceTargeting: boolean;

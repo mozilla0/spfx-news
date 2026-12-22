@@ -1,4 +1,4 @@
-import { INewsFilter, INewsItem } from './types';
+import { INewsItem, IPropertyValue } from './types';
 
 export type PublicationState = 'scheduled' | 'visible' | 'expired';
 
@@ -61,47 +61,6 @@ export function getNextChange(items: Pick<INewsItem, 'from' | 'until' | 'importa
     }
   }
   return next === undefined ? undefined : new Date(next);
-}
-
-export function matchesFilter(item: INewsItem, filter: INewsFilter, now: Date): boolean {
-  const contains = (text: string, part: string): boolean =>
-    text.toLocaleLowerCase().indexOf(part.trim().toLocaleLowerCase()) !== -1;
-
-  if (filter.title && !contains(item.title, filter.title)) {
-    return false;
-  }
-  if (filter.author && !contains(item.authorSearch, filter.author)) {
-    return false;
-  }
-  // Wichtige Meldungen bleiben unabhängig vom Alter bis zu ihrem Datum stehen
-  if (filter.lastDays && !isImportant(item, now)) {
-    const oldest: number = now.getTime() - filter.lastDays * 24 * 60 * 60 * 1000;
-    if (getDisplayDate(item).getTime() < oldest) {
-      return false;
-    }
-  }
-  if (filter.search) {
-    const text: string = [item.title, item.description, item.authorSearch, item.siteTitle, ...item.categories].join(' ').toLocaleLowerCase();
-    if (!getSearchWords(filter.search).every(w => text.indexOf(w) !== -1)) {
-      return false;
-    }
-  }
-  if (filter.category) {
-    const category: string = filter.category.toLocaleLowerCase();
-    if (!item.categories.some(c => c.toLocaleLowerCase() === category)) {
-      return false;
-    }
-  }
-  if (filter.fieldValue) {
-    const wanted: string[] = filter.fieldValue
-      .split(';')
-      .map(v => v.trim().toLocaleLowerCase())
-      .filter(v => v);
-    if (wanted.length && !item.filterValues.some(v => wanted.indexOf(v.trim().toLocaleLowerCase()) !== -1)) {
-      return false;
-    }
-  }
-  return true;
 }
 
 /** Beiträge ohne Zielgruppe sehen alle, die übrigen nur Mitglieder mindestens einer Gruppe. */
@@ -176,6 +135,17 @@ function earliest(a: Date | undefined, b: Date | undefined): Date | undefined {
   return a && b ? (a.getTime() < b.getTime() ? a : b) : a || b;
 }
 
+/** Leere Werte der Übersetzung kommen vom Original. */
+function mergeProperties(original: Record<string, IPropertyValue>, translation: Record<string, IPropertyValue>): Record<string, IPropertyValue> {
+  const merged: Record<string, IPropertyValue> = { ...original };
+  Object.keys(translation).forEach(name => {
+    if (translation[name].values.length || !merged[name]) {
+      merged[name] = translation[name];
+    }
+  });
+  return merged;
+}
+
 /**
  * Mehrsprachige Websites: zeigt pro Beitrag die Fassung in der Sprache des Benutzers, sonst das Original.
  * Eine Übersetzung ohne eigenes Von übernimmt jenes des Originals; beim Bis gilt das frühere der beiden.
@@ -209,22 +179,10 @@ export function collapseTranslations(items: INewsItem[], userLanguage: string): 
       importantUntil: translation.importantUntil || original.importantUntil,
       audiences: translation.audiences.length ? translation.audiences : original.audiences,
       categories: translation.categories.length ? translation.categories : original.categories,
-      filterValues: translation.filterValues.length ? translation.filterValues : original.filterValues
+      properties: mergeProperties(original.properties, translation.properties)
     } : translation);
   });
   return result;
-}
-
-/**
- * Filter einer einzelnen Quelle. `values` sind die Werte ihrer Filterspalte pro Beitrag.
- * Eine Übersetzung bleibt auch erhalten, wenn nur ihr Original passt: Titel und Kategorien weichen je Sprache ab.
- */
-export function filterSource(items: INewsItem[], values: Map<string, string[]>, filter: INewsFilter, now: Date): INewsItem[] {
-  const matches = (item: INewsItem): boolean => matchesFilter({ ...item, filterValues: values.get(item.key) || [] }, filter, now);
-  const matched: Set<string> = new Set(items.filter(i => !i.translationSourceId && matches(i)).map(i => i.uniqueId.toLowerCase()));
-  return items.filter(i => i.translationSourceId
-    ? matched.has(i.translationSourceId.toLowerCase()) || matches(i)
-    : matched.has(i.uniqueId.toLowerCase()));
 }
 
 /** Eindeutige Kategorien ohne Unterschied zwischen Gross- und Kleinschreibung, alphabetisch */
@@ -252,6 +210,8 @@ export function buildNewsKql(scope: {
   siteUrls?: string[];
   authorEmails?: string[];
   search?: string;
+  /** Nur Beiträge, die seither geändert wurden */
+  modifiedSince?: Date;
 }): string {
   const parts: string[] = ['PromotedState:2', 'ContentTypeId:0x0101009D1CB255DA76424F860D91F20E6C4118*'];
   const anyOf = (terms: string[]): void => {
@@ -269,6 +229,10 @@ export function buildNewsKql(scope: {
     ...(scope.authorEmails || []).map(e => `AuthorOWSUSER:"${clean(e)}"`)
   ]);
   parts.push(...getSearchWords(scope.search).map(w => `"${w}*"`));
+  if (scope.modifiedSince) {
+    // Einen Tag Reserve wegen der Zeitzone, genau geprüft wird mit den Daten der Website
+    parts.push(`LastModifiedTime>=${new Date(scope.modifiedSince.getTime() - 86400000).toISOString().substring(0, 10)}`);
+  }
   const query: string = parts.join(' AND ');
   const excluded: string = (scope.excludedSites || []).map(u => {
     const url: string = u.replace(/"/g, '');

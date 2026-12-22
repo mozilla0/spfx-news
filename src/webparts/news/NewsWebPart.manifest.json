@@ -48,7 +48,8 @@
       "categoryField": "NewsKategorie",
       "showCategory": true,
       "categoryPicker": false,
-      "filterDays": 0,
+      "filters": [],
+      "filterCombine": "auto",
       "audienceTargeting": false
     }
   }]

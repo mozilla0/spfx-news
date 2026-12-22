@@ -69,9 +69,6 @@ declare interface INewsWebPartStrings {
   FieldNative: string;
   FieldNotOnSite: string;
   GroupFilter: string;
-  FilterTitleLabel: string;
-  FilterAuthorLabel: string;
-  FilterDaysLabel: string;
   FilterFieldLabel: string;
   FilterValueLabel: string;
   AudienceLabel: string;
@@ -89,8 +86,6 @@ declare interface INewsWebPartStrings {
   CategoryListLabel: string;
   SiteGroup: string;
   SiteUrlLabel: string;
-  SiteFieldLabel: string;
-  SiteFieldDefault: string;
   AddSite: string;
   RemoveSite: string;
   SourceRecommended: string;
@@ -117,6 +112,45 @@ declare interface INewsWebPartStrings {
   ColorPink: string;
   ColorBrown: string;
   ColorGray: string;
+  PageFilter: string;
+  GroupAudience: string;
+  FilterLabel: string;
+  AddFilter: string;
+  RemoveFilter: string;
+  CombineLabel: string;
+  CombineAuto: string;
+  CombineAll: string;
+  CombineAny: string;
+  FilterTitle: string;
+  FilterAdded: string;
+  FilterChanged: string;
+  FilterCreatedBy: string;
+  FilterModifiedBy: string;
+  FilterTitleText: string;
+  PeriodLabel: string;
+  PeriodToday: string;
+  PeriodDays: string;
+  PeriodCustom: string;
+  DaysLabel: string;
+  PersonLabel: string;
+  PersonText: string;
+  PersonMe: string;
+  PersonTextLabel: string;
+  ColumnLabel: string;
+  OperatorLabel: string;
+  OperatorEq: string;
+  OperatorNe: string;
+  OperatorContains: string;
+  OperatorGe: string;
+  OperatorLe: string;
+  OperatorFrom: string;
+  OperatorUntil: string;
+  OperatorYes: string;
+  OperatorNo: string;
+  OperatorEmpty: string;
+  OperatorNotEmpty: string;
+  SingleValueLabel: string;
+  DateValueLabel: string;
 }
 
 declare module 'NewsWebPartStrings' {
