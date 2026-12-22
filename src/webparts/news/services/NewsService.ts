@@ -516,7 +516,7 @@ export class NewsService implements INewsService {
     const translationSource: IField | undefined = field(TRANSLATION_SOURCE_FIELD);
 
     const select: string[] = [
-      'Id', 'Title', 'Description', 'BannerImageUrl', 'FileRef', 'FirstPublishedDate', 'OData__UIVersionString', 'Author/Title', 'Author/EMail',
+      'Id', 'Title', 'Description', 'BannerImageUrl', 'FileRef', 'FirstPublishedDate', 'Created', 'OData__UIVersionString', 'Author/Title', 'Author/EMail',
       'File/UniqueId'
     ];
     const expand: string[] = ['Author', 'File'];
@@ -547,7 +547,8 @@ export class NewsService implements INewsService {
       // Bearbeitende erhalten den neusten Entwurf. Massgebend ist die veröffentlichte Version.
       const published: Row = minor ? await this._getPublishedVersion(list, row, major) : row;
       const read = (f: IField | undefined): unknown => f && readValue(published, f.InternalName, f.EntityPropertyName);
-      const firstPublished: Date | undefined = parseDate(row.FirstPublishedDate);
+      // SharePoint lässt das Erstveröffentlichungsdatum vereinzelt leer, z. B. nach geplanter Veröffentlichung
+      const firstPublished: Date | undefined = parseDate(row.FirstPublishedDate) || parseDate(row.Created);
       if (!firstPublished) {
         return undefined;
       }

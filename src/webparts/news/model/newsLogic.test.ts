@@ -15,6 +15,10 @@ const ids = (items: INewsItem[]): number[] => items.map(i => i.id);
 
 describe('Von/Bis', () => {
   it('ist ohne Von und Bis sichtbar', () => expect(getPublicationState({}, now)).toBe('visible'));
+  it('kommt mit nur einem der beiden Daten zurecht', () => {
+    expect(getPublicationState({ from: at('2026-12-01T00:00:00Z') }, now)).toBe('visible');
+    expect(getPublicationState({ until: at('2027-01-01T00:00:00Z') }, now)).toBe('visible');
+  });
   it('beachtet das Von inklusive', () => {
     expect(getPublicationState({ from: at('2026-12-22T09:00:01Z') }, now)).toBe('scheduled');
     expect(getPublicationState({ from: now }, now)).toBe('visible');
