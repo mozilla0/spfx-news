@@ -14,7 +14,8 @@ import * as strings from 'NewsWebPartStrings';
 import News, { type INewsProps } from './components/News';
 import { getItemCount } from './components/NewsLayouts';
 import { type IFieldOption, type IHubOption, type INewsItem, type INewsQuery, type ISourceSite, type NewsLayout, type NewsSource } from './model/types';
-import { parseSiteUrls } from './model/newsLogic';
+import { parseSiteUrls, uniqueCategories } from './model/newsLogic';
+import { CATEGORY_COLORS, getCategoryKey } from './model/colors';
 import { NewsService } from './services/NewsService';
 
 /** Eintrag unter «Ausgewählte Websites» */
@@ -50,12 +51,16 @@ export interface INewsWebPartProps {
   showDate: boolean;
   showSite: boolean;
   showViews?: boolean;
+  showReactions?: boolean;
+  /** Kategorieschlüssel → Farbname */
+  categoryColors?: Record<string, string>;
   categoryField?: string;
   showCategory?: boolean;
   categoryPicker?: boolean;
   categoryList?: string;
   fromField: string;
   untilField: string;
+  importantField?: string;
   filterTitle?: string;
   filterAuthor?: string;
   filterDays: number;
@@ -79,6 +84,7 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
   /** Spalten der einzeln angegebenen Websites, nach URL */
   private readonly _siteFields: Map<string, IFieldOption[]> = new Map();
   private _hubs: IHubOption[] | undefined;
+  private _knownCategories: string[] = [];
   /** Alle seit dem Öffnen gesehenen Beiträge, als Auswahl zum Anheften */
   private readonly _knownItems: Map<string, INewsItem> = new Map();
 
@@ -109,10 +115,12 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
         showDate: p.showDate,
         showSite: p.showSite && p.source !== 'thisSite',
         showCategory: p.showCategory !== false,
-        showViews: !!p.showViews
+        showViews: !!p.showViews,
+        showReactions: !!p.showReactions,
+        categoryColors: p.categoryColors
       },
       categoryPicker: !!p.categoryPicker && !!p.categoryField,
-      categoryList: (p.categoryList || '').split(';').map(c => c.trim()).filter((c, i, all) => c && all.indexOf(c) === i),
+      categoryList: this._getCategoryList(),
       showTitle: p.showTitle,
       hideWhenEmpty: p.hideWhenEmpty,
       seeAllUrl: /^(https:\/\/|\/)/i.test((p.seeAllUrl || '').trim()) ? (p.seeAllUrl || '').trim() : '',
@@ -120,7 +128,7 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
       isEditMode: this.displayMode === DisplayMode.Edit,
       theme: this._theme as IPartialTheme | undefined,
       colors: this._colors as React.CSSProperties,
-      onItemsLoaded: items => this._rememberItems(items)
+      onLoaded: (items, categories) => this._remember(items, categories)
     });
 
     if (!this._root) {
@@ -166,6 +174,10 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
     return Version.parse('1.0');
   }
 
+  private _getCategoryList(): string[] {
+    return (this.properties.categoryList || '').split(';').map(c => c.trim()).filter((c, i, all) => c && all.indexOf(c) === i);
+  }
+
   private get _origin(): string {
     return new URL(this.context.pageContext.web.absoluteUrl).origin;
   }
@@ -205,6 +217,7 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
       excludedSites: SEARCH_SOURCES.indexOf(p.source) !== -1 ? parseSiteUrls(p.excludedSites, origin) : [],
       fromField: p.fromField || undefined,
       untilField: p.untilField || undefined,
+      importantField: p.importantField || undefined,
       filterField: p.filterField && p.filterValue ? p.filterField : undefined,
       categoryField: p.categoryField || undefined,
       filter: {
@@ -225,10 +238,11 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
     return query.source === 'selectedHubs' && !query.selectedHubIds.length ? strings.SetupHubs : undefined;
   }
 
-  private _rememberItems(items: INewsItem[]): void {
-    const before: number = this._knownItems.size;
+  private _remember(items: INewsItem[], categories: string[]): void {
+    const before: number = this._knownItems.size + this._knownCategories.length;
+    this._knownCategories = uniqueCategories([...this._knownCategories, ...categories]);
     items.forEach(i => this._knownItems.set(i.key, i));
-    if (this._knownItems.size !== before && this.context.propertyPane.isPropertyPaneOpen()) {
+    if (this._knownItems.size + this._knownCategories.length !== before && this.context.propertyPane.isPropertyPaneOpen()) {
       this.context.propertyPane.refresh();
     }
   }
@@ -280,7 +294,7 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
     // Mehr Auswahl zum Anheften als nur die gerade angezeigten Beiträge
     const query: INewsQuery = this._getQuery();
     if (!this._getSetupMessage(query)) {
-      this._service.load(query, 30).then(result => this._rememberItems(result.items))
+      this._service.load(query, 30).then(result => this._remember(result.items, result.categories))
         .catch(error => console.warn('[News] Auswahl zum Anheften nicht lesbar', error));
     }
   }
@@ -374,6 +388,10 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
 
   private _getCategoryGroup(): IPropertyPaneGroup {
     const { categoryField, categoryPicker } = this.properties;
+    const colorNames: Record<string, string> = {
+      blue: strings.ColorBlue, teal: strings.ColorTeal, green: strings.ColorGreen, orange: strings.ColorOrange,
+      purple: strings.ColorPurple, pink: strings.ColorPink, brown: strings.ColorBrown, gray: strings.ColorGray
+    };
     // Auch Spalten anbieten, die nur in den angegebenen Websites existieren
     const fields: IFieldOption[] = this._fields.slice();
     this._siteFields.forEach(siteFields => siteFields.forEach(f => {
@@ -390,7 +408,15 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
         ...(categoryField ? [
           this._toggle('showCategory', strings.ShowCategoryLabel),
           this._toggle('categoryPicker', strings.CategoryPickerLabel),
-          ...(categoryPicker ? [PropertyPaneTextField('categoryList', { label: strings.CategoryListLabel, deferredValidationTime: 500 })] : [])
+          ...(categoryPicker ? [PropertyPaneTextField('categoryList', { label: strings.CategoryListLabel, deferredValidationTime: 500 })] : []),
+          ...uniqueCategories([...this._getCategoryList(), ...this._knownCategories]).map(category =>
+            PropertyPaneDropdown(`categoryColors.${getCategoryKey(category)}`, {
+              label: strings.CategoryColorLabel.replace('{0}', category),
+              options: [
+                { key: '', text: strings.ColorNone },
+                ...Object.keys(CATEGORY_COLORS).map(name => ({ key: name, text: colorNames[name] }))
+              ]
+            }))
         ] : [])
       ]
     };
@@ -442,6 +468,7 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
         this._toggle('showAuthor', strings.ShowAuthorLabel),
         this._toggle('showDate', strings.ShowDateLabel),
         this._toggle('showViews', strings.ShowViewsLabel),
+        this._toggle('showReactions', strings.ShowReactionsLabel),
         ...(source !== 'thisSite' ? [this._toggle('showSite', strings.ShowSiteLabel)] : [])
       ]
     };
@@ -464,7 +491,7 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
   }
 
   private _getPublishingGroup(): IPropertyPaneGroup {
-    const { fromField, untilField } = this.properties;
+    const { fromField, untilField, importantField } = this.properties;
     const none: IPropertyPaneDropdownOption = { key: '', text: strings.FieldNone };
     return {
       groupName: strings.GroupPublishing,
@@ -473,7 +500,8 @@ export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps
           label: strings.FromFieldLabel,
           options: this._fieldOptions(['DateTime'], fromField, [none, { key: NATIVE_FROM_FIELD, text: strings.FieldNative }])
         }),
-        PropertyPaneDropdown('untilField', { label: strings.UntilFieldLabel, options: this._fieldOptions(['DateTime'], untilField, [none]) })
+        PropertyPaneDropdown('untilField', { label: strings.UntilFieldLabel, options: this._fieldOptions(['DateTime'], untilField, [none]) }),
+        PropertyPaneDropdown('importantField', { label: strings.ImportantFieldLabel, options: this._fieldOptions(['DateTime'], importantField, [none]) })
       ]
     };
   }

@@ -32,11 +32,20 @@ export interface INewsItem {
   /** Werte der gewählten Filterspalte */
   filterValues: string[];
   categories: string[];
-  views?: number;
+  /** Bis zu diesem Zeitpunkt (ausschliesslich) zuoberst und hervorgehoben */
+  importantUntil?: Date;
+  stats?: INewsStats;
   uniqueId: string;
   /** Nur bei Übersetzungsseiten mehrsprachiger Websites */
   translationLanguage?: string;
   translationSourceId?: string;
+}
+
+/** Nachgeladene Zahlen; fehlende Werte sind unbekannt */
+export interface INewsStats {
+  views?: number;
+  likes?: number;
+  comments?: number;
 }
 
 export interface INewsFilter {
@@ -46,6 +55,8 @@ export interface INewsFilter {
   fieldValue?: string;
   /** Von Besuchenden gewählte Kategorie */
   category?: string;
+  /** Suchwörter aus «Alle anzeigen», alle müssen vorkommen */
+  search?: string;
 }
 
 /** Direkt gelesene Website mit eigenem Filter */
@@ -63,6 +74,7 @@ export interface INewsQuery {
   excludedSites: string[];
   fromField?: string;
   untilField?: string;
+  importantField?: string;
   filterField?: string;
   categoryField?: string;
   filter: INewsFilter;

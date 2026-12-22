@@ -1,16 +1,16 @@
 import { WebPartContext } from '@microsoft/sp-webpart-base';
 import { MSGraphClientV3, SPHttpClient, SPHttpClientResponse } from '@microsoft/sp-http';
-import { IFieldOption, IHubOption, INewsItem, INewsQuery, INewsResult, ISourceSite, NewsSource } from '../model/types';
+import { IFieldOption, IHubOption, INewsItem, INewsQuery, INewsResult, INewsStats, ISourceSite, NewsSource } from '../model/types';
 import {
   buildNewsKql, collapseTranslations, filterSource, getDisplayDate, getGroupId, getNextChange, getPublicationState, matchesAudience,
-  matchesFilter, parseDate, sortAndPin, toExclusiveEnd, uniqueCategories
+  matchesFilter, parseDate, sortNews, toExclusiveEnd, uniqueCategories
 } from '../model/newsLogic';
 
 export interface INewsService {
   load(query: INewsQuery, count: number): Promise<INewsResult>;
   createNewsPost(): Promise<string>;
-  /** Aufrufe pro Beitrag (`key`); Beiträge ohne Angabe fehlen */
-  loadViews(items: INewsItem[]): Promise<Record<string, number>>;
+  /** Aufrufe, Likes und Kommentare pro Beitrag (`key`) */
+  loadStats(items: INewsItem[], options: { views: boolean; reactions: boolean }): Promise<Record<string, INewsStats>>;
 }
 
 interface ISite { url: string; title?: string; webId?: string; source?: ISourceSite; }
@@ -118,7 +118,7 @@ export class NewsService implements INewsService {
 
     const eligible: INewsItem[] = this._eligible(run);
     const inState = (state: string): INewsItem[] => eligible.filter(i => getPublicationState(i, now) === state);
-    const sorted: INewsItem[] = sortAndPin(inState('visible'), query.pins);
+    const sorted: INewsItem[] = sortNews(inState('visible'), query.pins, now);
     return {
       items: sorted.slice(0, count),
       hasMore: sorted.length > count,
@@ -237,7 +237,8 @@ export class NewsService implements INewsService {
       siteUrls,
       authorEmails,
       siteIds: query.source === 'organization' || query.source === 'recommended' ? orgSites.map(s => s.SiteId) : [],
-      excludedSites: query.excludedSites
+      excludedSites: query.excludedSites,
+      search: query.filter.search
     });
 
     // Angeheftete Beiträge gezielt laden, sie können beliebig alt sein
@@ -348,25 +349,51 @@ export class NewsService implements INewsService {
     });
   }
 
-  public async loadViews(items: INewsItem[]): Promise<Record<string, number>> {
-    const views: Record<string, number> = {};
-    const byPage: Map<string, string> = new Map(items.map(i => [`${i.siteUrl.toLowerCase()}|${i.id}`, i.key] as [string, string]));
-    const chunks: INewsItem[][] = [];
-    for (let i: number = 0; i < items.length; i += 20) {
-      chunks.push(items.slice(i, i + 20));
+  public async loadStats(items: INewsItem[], options: { views: boolean; reactions: boolean }): Promise<Record<string, INewsStats>> {
+    const stats: Record<string, INewsStats> = {};
+    const add = (key: string | undefined, values: INewsStats): void => {
+      if (key) {
+        stats[key] = { ...stats[key], ...values };
+      }
+    };
+    const pageKey = (siteUrl: string, id: string | number): string => `${siteUrl.replace(/\/$/, '').toLowerCase()}|${id}`;
+    const byPage: Map<string, string> = new Map(items.map(i => [pageKey(i.siteUrl, i.id), i.key] as [string, string]));
+
+    // Jede Abfrage für sich: fällt eine aus, bleiben die übrigen Zahlen sichtbar
+    const tasks: (() => Promise<void>)[] = [];
+    if (options.views) {
+      for (const chunk of chunks(items, 20)) {
+        tasks.push(async () => {
+          const { rows } = await this._search(chunk.map(i => `Path:"${i.pageUrl.replace(/"/g, '')}"`).join(' OR '), 0);
+          rows.filter(r => Number(r.ViewsLifeTime) > 0)
+            .forEach(r => add(byPage.get(pageKey(r.SPWebUrl || '', r.ListItemID)), { views: Number(r.ViewsLifeTime) }));
+        });
+      }
     }
-    await Promise.all(chunks.map(async chunk => {
-      const kql: string = chunk.map(i => `Path:"${i.pageUrl.replace(/"/g, '')}"`).join(' OR ');
-      const { rows } = await this._search(kql, 0);
-      for (const row of rows) {
-        const key: string | undefined = byPage.get(`${(row.SPWebUrl || '').replace(/\/$/, '').toLowerCase()}|${row.ListItemID}`);
-        const count: number = Number(row.ViewsLifeTime);
-        if (key && count > 0) {
-          views[key] = count;
+    if (options.reactions) {
+      const bySite: Map<string, INewsItem[]> = new Map();
+      items.forEach(i => bySite.set(i.siteUrl, [...(bySite.get(i.siteUrl) || []), i]));
+      bySite.forEach((siteItems, siteUrl) => chunks(siteItems, IDS_PER_REQUEST).forEach(chunk => tasks.push(async () => {
+        const { value } = await this._get<{ value: Row[] }>(
+          `${this._listUrl(siteUrl)}/items?$select=Id,OData__LikeCount,OData__CommentCount&$filter=${chunk.map(i => `Id eq ${i.id}`).join(' or ')}&$top=${IDS_PER_REQUEST}`
+        );
+        value.forEach(r => add(byPage.get(pageKey(siteUrl, r.Id as number)), {
+          likes: Number(r.OData__LikeCount) || 0,
+          comments: Number(r.OData__CommentCount) || 0
+        }));
+      })));
+    }
+    const worker = async (): Promise<void> => {
+      for (let task = tasks.shift(); task; task = tasks.shift()) {
+        try {
+          await task();
+        } catch (error) {
+          console.warn('[News] Aufrufe oder Reaktionen nicht lesbar', error);
         }
       }
-    }));
-    return views;
+    };
+    await Promise.all(Array.from({ length: PARALLEL_REQUESTS }, worker));
+    return stats;
   }
 
   private async _search(kql: string, start: number): Promise<{ rows: Record<string, string>[]; total: number }> {
@@ -454,7 +481,7 @@ export class NewsService implements INewsService {
     const list: string = this._listUrl(site.url);
     const names: string[] = [
       AUDIENCE_FIELD, BYLINE_FIELD, SOURCE_URL_FIELD, IS_TRANSLATION_FIELD, TRANSLATION_LANGUAGE_FIELD, TRANSLATION_SOURCE_FIELD,
-      query.fromField, query.untilField, query.filterField, query.categoryField, sourceFieldName
+      query.fromField, query.untilField, query.importantField, query.filterField, query.categoryField, sourceFieldName
     ].filter((n, i, all): n is string => !!n && all.indexOf(n) === i);
     const [fields, web] = await Promise.all([
       this._cached(`fields|${site.url.toLowerCase()}|${names.join(',')}`, async () => {
@@ -473,6 +500,7 @@ export class NewsService implements INewsService {
     const field = (name: string | undefined): IField | undefined => fields.filter(f => f.InternalName === name)[0];
     const from: IField | undefined = field(query.fromField);
     const until: IField | undefined = field(query.untilField);
+    const importantField: IField | undefined = field(query.importantField);
     const filterField: IField | undefined = field(query.filterField);
     const categoryField: IField | undefined = field(query.categoryField);
     const sourceField: IField | undefined = field(sourceFieldName);
@@ -492,7 +520,7 @@ export class NewsService implements INewsService {
       'File/UniqueId'
     ];
     const expand: string[] = ['Author', 'File'];
-    for (const scalar of [from, until, sourceUrl, filterField, categoryField, sourceField, isTranslation, translationLanguage, translationSource]) {
+    for (const scalar of [from, until, importantField, sourceUrl, filterField, categoryField, sourceField, isTranslation, translationLanguage, translationSource]) {
       if (scalar && select.indexOf(scalar.EntityPropertyName) === -1) {
         select.push(scalar.EntityPropertyName);
       }
@@ -548,7 +576,8 @@ export class NewsService implements INewsService {
         authorSearch: [...people, author].map(p => `${p.Title || ''} ${p.EMail || ''}`).join(' '),
         firstPublished,
         from: parseDate(read(from)),
-        until: toExclusiveEnd(parseDate(read(until)), !!until && /\sFormat="DateOnly"/i.test(until.SchemaXml)),
+        until: toExclusiveEnd(parseDate(read(until)), isDateOnly(until)),
+        importantUntil: toExclusiveEnd(parseDate(read(importantField)), isDateOnly(importantField)),
         audiences: audience
           ? toArray<IUserValue>(row[audience.EntityPropertyName]).map(u => getGroupId(u.Name) || 'unbekannt')
           : [],
@@ -566,12 +595,21 @@ export class NewsService implements INewsService {
     const openPins: Set<string> = new Set(query.pins.filter(p => p && p.indexOf(siteKey) === 0));
     const items: INewsItem[] = [];
     const base: string = `${list}/items?$select=${select.join(',')}&$expand=${expand.join(',')}&$filter=PromotedState eq 2`;
+    // Wichtige Meldungen immer mitladen, sie können älter sein als die neuesten News.
+    // Einen Tag Reserve für Spalten ohne Uhrzeit, genau geprüft wird danach.
+    const importantFilter: string = importantField
+      ? `${importantField.EntityPropertyName} ge datetime'${new Date(now.getTime() - 86400000).toISOString()}'`
+      : '';
     if (ids) {
-      const data: IPage = await this._get<IPage>(`${base} and (${ids.map(i => `Id eq ${i}`).join(' or ')})&$top=${IDS_PER_REQUEST}`);
+      const byId: string[] = ids.map(i => `Id eq ${i}`);
+      const data: IPage = await this._get<IPage>(`${base} and (${[...byId, ...(importantFilter ? [importantFilter] : [])].join(' or ')})&$top=100`);
       const found: (INewsItem | undefined)[] = await Promise.all(data.value.map(toItem));
       return { items: found.filter((i): i is INewsItem => !!i), untilFieldMissing: !!query.untilField && !until };
     }
 
+    const important: (INewsItem | undefined)[] = importantFilter
+      ? await Promise.all((await this._get<IPage>(`${base} and ${importantFilter}&$top=100`)).value.map(toItem))
+      : [];
     let url: string | undefined = `${base}&$orderby=FirstPublishedDate desc&$top=${pageSize}`;
     for (let page: number = 0; url && page < MAX_PAGES; page++) {
       const data: IPage = await this._get<IPage>(url);
@@ -588,6 +626,8 @@ export class NewsService implements INewsService {
         && getDisplayDate(oldest).getTime() < now.getTime() - maxDays * 86400000;
       url = (visibleCount >= count || tooOld) && !openPins.size ? undefined : data['@odata.nextLink'] || data['odata.nextLink'];
     }
+    const known: Set<string> = new Set(items.map(i => i.key));
+    items.push(...important.filter((i): i is INewsItem => !!i && !known.has(i.key)));
     return { items: bySource(items), untilFieldMissing: !!query.untilField && !until };
   }
 
@@ -655,6 +695,18 @@ function readValue(row: Row, internalName: string, entityName: string): unknown 
 function readUrl(value: unknown): string {
   const url: string = typeof value === 'string' ? value.split(', ')[0] : (value as { Url?: string } | undefined)?.Url || '';
   return /^(https?:\/\/|\/)/i.test(url) ? url : '';
+}
+
+function chunks<T>(values: T[], size: number): T[][] {
+  const result: T[][] = [];
+  for (let i: number = 0; i < values.length; i += size) {
+    result.push(values.slice(i, i + size));
+  }
+  return result;
+}
+
+function isDateOnly(field: IField | undefined): boolean {
+  return !!field && /\sFormat="DateOnly"/i.test(field.SchemaXml);
 }
 
 /** Auswahlwerte aus dem Schema einer Auswahlspalte */

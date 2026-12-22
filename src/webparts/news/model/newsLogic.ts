@@ -36,14 +36,24 @@ export function getDisplayDate(item: Pick<INewsItem, 'from' | 'firstPublished'>)
   return item.from && item.from.getTime() > item.firstPublished.getTime() ? item.from : item.firstPublished;
 }
 
-/** Nächster Zeitpunkt, an dem ein Beitrag erscheint oder verschwindet. */
-export function getNextChange(items: Pick<INewsItem, 'from' | 'until'>[], now: Date): Date | undefined {
+export function isImportant(item: Pick<INewsItem, 'importantUntil'>, now: Date): boolean {
+  return !!item.importantUntil && item.importantUntil.getTime() > now.getTime();
+}
+
+/** Zerlegt eine Sucheingabe in Wörter ohne Sonderzeichen, damit keine KQL-Syntax durchrutscht. */
+export function getSearchWords(text: string | undefined): string[] {
+  // Kleinschreibung entschärft zugleich die Operatoren AND, OR, NOT und NEAR
+  return (text || '').toLocaleLowerCase().split(/[\s!-/:-@[-`{-~«»„“”…–—]+/).filter(w => w);
+}
+
+/** Nächster Zeitpunkt, an dem ein Beitrag erscheint, verschwindet oder nicht mehr wichtig ist. */
+export function getNextChange(items: Pick<INewsItem, 'from' | 'until' | 'importantUntil'>[], now: Date): Date | undefined {
   let next: number | undefined;
   for (const item of items) {
     if (getPublicationState(item, now) === 'expired') {
       continue;
     }
-    for (const date of [item.from, item.until]) {
+    for (const date of [item.from, item.until, item.importantUntil]) {
       const time: number | undefined = date?.getTime();
       if (time !== undefined && time > now.getTime() && (next === undefined || time < next)) {
         next = time;
@@ -63,9 +73,16 @@ export function matchesFilter(item: INewsItem, filter: INewsFilter, now: Date): 
   if (filter.author && !contains(item.authorSearch, filter.author)) {
     return false;
   }
-  if (filter.lastDays) {
+  // Wichtige Meldungen bleiben unabhängig vom Alter bis zu ihrem Datum stehen
+  if (filter.lastDays && !isImportant(item, now)) {
     const oldest: number = now.getTime() - filter.lastDays * 24 * 60 * 60 * 1000;
     if (getDisplayDate(item).getTime() < oldest) {
+      return false;
+    }
+  }
+  if (filter.search) {
+    const text: string = [item.title, item.description, item.authorSearch, item.siteTitle, ...item.categories].join(' ').toLocaleLowerCase();
+    if (!getSearchWords(filter.search).every(w => text.indexOf(w) !== -1)) {
       return false;
     }
   }
@@ -90,6 +107,14 @@ export function matchesFilter(item: INewsItem, filter: INewsFilter, now: Date): 
 /** Beiträge ohne Zielgruppe sehen alle, die übrigen nur Mitglieder mindestens einer Gruppe. */
 export function matchesAudience(item: Pick<INewsItem, 'audiences'>, groupIds: Set<string>): boolean {
   return item.audiences.length === 0 || item.audiences.some(id => groupIds.has(id));
+}
+
+/** Wichtige Meldungen zuerst (neueste oben), danach die übrigen mit ihren angehefteten Positionen. */
+export function sortNews(items: INewsItem[], pins: string[], now: Date): INewsItem[] {
+  return [
+    ...sortAndPin(items.filter(i => isImportant(i, now)), []),
+    ...sortAndPin(items.filter(i => !isImportant(i, now)), pins)
+  ];
 }
 
 /** Neueste zuerst; angeheftete Beiträge kommen an ihre Position, der Rest füllt automatisch auf. */
@@ -181,6 +206,7 @@ export function collapseTranslations(items: INewsItem[], userLanguage: string): 
       key: original.key, // damit angeheftete Originale auch übersetzt an ihrer Position bleiben
       from: translation.from || original.from,
       until: earliest(translation.until, original.until),
+      importantUntil: translation.importantUntil || original.importantUntil,
       audiences: translation.audiences.length ? translation.audiences : original.audiences,
       categories: translation.categories.length ? translation.categories : original.categories,
       filterValues: translation.filterValues.length ? translation.filterValues : original.filterValues
@@ -225,6 +251,7 @@ export function buildNewsKql(scope: {
   /** Zusätzlich zu `siteIds`, mit ODER verknüpft */
   siteUrls?: string[];
   authorEmails?: string[];
+  search?: string;
 }): string {
   const parts: string[] = ['PromotedState:2', 'ContentTypeId:0x0101009D1CB255DA76424F860D91F20E6C4118*'];
   const anyOf = (terms: string[]): void => {
@@ -241,6 +268,7 @@ export function buildNewsKql(scope: {
     ...(scope.siteUrls || []).map(u => `Path:"${clean(u)}/"`),
     ...(scope.authorEmails || []).map(e => `AuthorOWSUSER:"${clean(e)}"`)
   ]);
+  parts.push(...getSearchWords(scope.search).map(w => `"${w}*"`));
   const query: string = parts.join(' AND ');
   const excluded: string = (scope.excludedSites || []).map(u => {
     const url: string = u.replace(/"/g, '');

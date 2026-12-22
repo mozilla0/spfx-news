@@ -5,7 +5,8 @@ import { ImageHelper } from '@microsoft/sp-image-helper';
 import * as strings from 'NewsWebPartStrings';
 import styles from './News.module.scss';
 import { INewsItem } from '../model/types';
-import { getDisplayDate } from '../model/newsLogic';
+import { getDisplayDate, isImportant } from '../model/newsLogic';
+import { getCategoryColor } from '../model/colors';
 
 export interface INewsDisplayOptions {
   locale: string;
@@ -15,6 +16,10 @@ export interface INewsDisplayOptions {
   showSite: boolean;
   showCategory: boolean;
   showViews: boolean;
+  /** Likes und Kommentare */
+  showReactions: boolean;
+  /** Kategorieschlüssel → Farbname */
+  categoryColors?: Record<string, string>;
 }
 
 export function formatDate(date: Date, locale: string, now: Date = new Date()): string {
@@ -58,23 +63,42 @@ export const NewsMeta: React.FC<{ item: INewsItem; options: INewsDisplayOptions 
   if (options.showDate) {
     parts.push(formatDate(getDisplayDate(item), options.locale));
   }
-  if (options.showViews && item.views) {
-    const label: string = item.views === 1 ? strings.ViewSingular : strings.ViewPlural;
-    parts.push(label.replace('{0}', item.views.toLocaleString(options.locale)));
+  const { views, likes, comments } = item.stats || {};
+  const count = (value: number, singular: string, plural: string): string =>
+    (value === 1 ? singular : plural).replace('{0}', value.toLocaleString(options.locale));
+  if (options.showViews && views) {
+    parts.push(count(views, strings.ViewSingular, strings.ViewPlural));
   }
-  return parts.length ? <div className={styles.meta}>{parts.join(' · ')}</div> : null;
+  const reaction = (value: number | undefined, icon: string, singular: string, plural: string): JSX.Element | null =>
+    options.showReactions && value ? (
+      <span className={styles.reaction} title={count(value, singular, plural)}>
+        <Icon iconName={icon} aria-hidden="true" />
+        <span aria-hidden="true">{value.toLocaleString(options.locale)}</span>
+        <span className={styles.srOnly}>{count(value, singular, plural)}</span>
+      </span>
+    ) : null;
+  const likesElement: JSX.Element | null = reaction(likes, 'Like', strings.LikeSingular, strings.LikePlural);
+  const commentsElement: JSX.Element | null = reaction(comments, 'Comment', strings.CommentSingular, strings.CommentPlural);
+  return parts.length || likesElement || commentsElement
+    ? <div className={styles.meta}>{parts.length > 0 && <span>{parts.join(' · ')}</span>}{likesElement}{commentsElement}</div>
+    : null;
 };
 
 /** Herkunft und Kategorien: Unternehmensnews sind wie im Original farbig hinterlegt */
 export const NewsOrigin: React.FC<{ item: INewsItem; options: INewsDisplayOptions }> = ({ item, options }) => {
   const categories: string[] = options.showCategory ? item.categories : [];
   const showSite: boolean = item.isOrgNews || options.showSite;
-  return showSite || categories.length ? (
+  const important: boolean = isImportant(item, new Date());
+  return important || showSite || categories.length ? (
     <div className={styles.origin}>
+      {important && <span className={styles.importantLabel}><Icon iconName="Megaphone" aria-hidden="true" /> {strings.Important}</span>}
       {showSite && (item.isOrgNews
         ? <span className={styles.orgLabel} title={strings.OrgNewsLabel}>{item.siteTitle}</span>
         : <span className={styles.site}>{item.siteTitle}</span>)}
-      {categories.map(c => <span key={c} className={styles.category}>{c}</span>)}
+      {categories.map(c => {
+        const color: string | undefined = getCategoryColor(options.categoryColors, c);
+        return <span key={c} className={styles.category} style={color ? { background: color, borderColor: color, color: '#fff' } : undefined}>{c}</span>;
+      })}
     </div>
   ) : null;
 };
@@ -92,7 +116,7 @@ export interface INewsCardProps {
 
 export const NewsCard: React.FC<INewsCardProps> = ({ item, options, className, imageWidth, hideDescription, hideImage, eager, tabIndex }) => (
   <a
-    className={`${styles.card} ${className}`} href={item.url} tabIndex={tabIndex}
+    className={`${styles.card} ${className} ${isImportant(item, new Date()) ? styles.important : ''}`} href={item.url} tabIndex={tabIndex}
     {...(item.isExternal ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
   >
     {!hideImage && <div className={styles.media}><NewsImage item={item} width={imageWidth} eager={eager} /></div>}

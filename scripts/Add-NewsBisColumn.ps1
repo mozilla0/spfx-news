@@ -10,6 +10,8 @@
   Unterwebsites werden nicht bearbeitet. Protokoll und CSV-Übersicht landen in -LogPath.
 .PARAMETER Categories
   Legt zusätzlich die Auswahlspalte «Kategorie» (NewsKategorie, Mehrfachauswahl) mit diesen Werten an.
+.PARAMETER WithImportant
+  Legt zusätzlich «Wichtig bis» (NewsWichtigBis) an. Bis dahin steht ein Beitrag zuoberst und ist hervorgehoben.
 .PARAMETER WithFrom
   Legt zusätzlich «Veröffentlichen von» (NewsVon) an. Nur nötig ohne die eingebaute SharePoint-Planung.
 .PARAMETER DateOnly
@@ -32,6 +34,7 @@ param(
     [securestring]$CertificatePassword,
     [switch]$Interactive,
     [string[]]$Categories,
+    [switch]$WithImportant,
     [switch]$WithFrom,
     [switch]$DateOnly,
     [string]$LogPath = (Join-Path (Get-Location) 'logs')
@@ -78,6 +81,7 @@ function Connect-Site([string]$Url) {
 
 $columns = @([pscustomobject]@{ Name = 'NewsBis'; Title = 'Veröffentlichen bis' })
 if ($WithFrom) { $columns += [pscustomobject]@{ Name = 'NewsVon'; Title = 'Veröffentlichen von' } }
+if ($WithImportant) { $columns += [pscustomobject]@{ Name = 'NewsWichtigBis'; Title = 'Wichtig bis' } }
 if ($Categories) { $columns += [pscustomobject]@{ Name = 'NewsKategorie'; Title = 'Kategorie' } }
 $choices = -join ($Categories | Where-Object { $_ } | ForEach-Object { '<CHOICE>{0}</CHOICE>' -f [System.Security.SecurityElement]::Escape($_) })
 $format = $DateOnly ? 'DateOnly' : 'DateTime'

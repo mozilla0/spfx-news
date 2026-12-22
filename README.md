@@ -16,6 +16,12 @@ SPFx 1.24.2, React 18, Node 22, Build mit Heft.
 - Das Bis blendet nur in diesem Webpart aus. Seite, Suche, Original-Webpart und SharePoint-Startseite bleiben unverändert.
 - Bei mehrsprachigen Websites gilt das frühere Bis von Original und Übersetzung. Zur Sicherheit auf beiden Seiten setzen.
 
+## Wichtige Meldungen
+
+Bis zum Datum in der Spalte `NewsWichtigBis` steht ein Beitrag zuoberst, vor den angehefteten, und ist rot markiert. Danach reiht er sich normal ein. Von/Bis, Zielgruppen und Filter gelten weiterhin, ausser der Altersfilter.
+Bei direkt gelesenen Websites werden wichtige Meldungen immer gefunden. Bei den suchbasierten Quellen gilt das für alle Websites, aus denen gerade News geladen werden. Eine ältere wichtige Meldung aus einer sonst ruhigen Website kann fehlen.
+Das Script legt die Spalte mit `-WithImportant` an.
+
 ## Quellen
 
 | Quelle | Ermittlung |
@@ -35,11 +41,15 @@ Grenzen: 500 Suchtreffer bzw. 100 Websites. Multi-Geo wird nicht unterstützt.
 ## Kategorien
 
 Kategoriespalte wählen (Auswahl, Mehrfachauswahl, verwaltete Metadaten oder Text), Standard `NewsKategorie`. Die Spalte muss in allen Websites denselben internen Namen haben.
-Die Kategorie erscheint auf den Beiträgen. Optional filtern Besuchende per Klick. Das Script legt die Spalte mit `-Categories 'HR','IT'` an.
+Die Kategorie erscheint auf den Beiträgen. Optional filtern Besuchende per Klick. Das Script legt die Spalte mit `-Categories 'HR','IT'` an. Pro Kategorie lässt sich im Eigenschaftenbereich eine Farbe wählen.
 
-## Aufrufe
+## Aufrufe, Likes und Kommentare
 
-Die Zahl stammt aus dem Suchindex (`ViewsLifeTime`), auch bei direkt gelesenen Websites. Sie hinkt der Seitenstatistik hinterher. Ohne Wert erscheint nichts.
+Likes und Kommentare kommen direkt aus der Seitenbibliothek. Die Aufrufe stammen aus dem Suchindex (`ViewsLifeTime`), auch bei direkt gelesenen Websites. Sie hinken der Seitenstatistik hinterher. Ohne Wert erscheint nichts.
+
+## Suche
+
+«Alle anzeigen» durchsucht Titel, Beschreibung, Autor, Website und Kategorien, nicht aber den Seiteninhalt. Alle Wörter müssen vorkommen. Bei den suchbasierten Quellen grenzt der Suchindex vor, dort zählt der Wortanfang.
 
 ## Layouts
 

@@ -1,7 +1,8 @@
 import {
-  buildNewsKql, collapseTranslations, filterSource, getDisplayDate, getGroupId, getNextChange, getPublicationState, matchesAudience, matchesFilter,
-  parseSiteUrls, sortAndPin, toExclusiveEnd, uniqueCategories
+  buildNewsKql, collapseTranslations, filterSource, getDisplayDate, getGroupId, getNextChange, getPublicationState, getSearchWords, matchesAudience, matchesFilter,
+  parseSiteUrls, sortAndPin, sortNews, toExclusiveEnd, uniqueCategories
 } from './newsLogic';
+import { getCategoryColor, getCategoryKey } from './colors';
 import { INewsItem } from './types';
 
 const now: Date = new Date('2026-12-22T09:00:00Z');
@@ -44,6 +45,37 @@ describe('Sortierung und Anheften', () => {
   it('setzt Angeheftete an ihre Position und füllt auf', () => {
     expect(ids(sortAndPin([item(1), item(2), item(3), item(4)], ['', 's|4']))).toEqual([1, 4, 2, 3]);
     expect(ids(sortAndPin([item(1)], ['', '', 's|1', 's|9']))).toEqual([1]);
+  });
+});
+
+describe('Wichtige Meldungen', () => {
+  const soon: Date = at('2026-12-23T00:00:00Z');
+  it('stehen bis zu ihrem Datum vor angehefteten Beiträgen', () => {
+    const items: INewsItem[] = [item(1), item(2), item(9, { importantUntil: soon }), item(5, { importantUntil: soon }), item(3, { importantUntil: now })];
+    expect(ids(sortNews(items, ['s|2'], now))).toEqual([5, 9, 2, 1, 3]);
+  });
+  it('bleiben trotz Altersfilter stehen und lösen beim Ablauf eine Aktualisierung aus', () => {
+    expect(matchesFilter(item(30, { importantUntil: soon }), { lastDays: 7 }, now)).toBe(true);
+    expect(matchesFilter(item(30, { importantUntil: now }), { lastDays: 7 }, now)).toBe(false);
+    expect(getNextChange([{ importantUntil: soon }], now)).toEqual(soon);
+  });
+});
+
+describe('Suche in «Alle anzeigen» und Kategoriefarben', () => {
+  it('verlangt alle Wörter, auch über mehrere Felder', () => {
+    const post: INewsItem = item(1, { title: 'Neue Kantine', categories: ['HR'] });
+    expect(matchesFilter(post, { search: 'kant hr' }, now)).toBe(true);
+    expect(matchesFilter(post, { search: 'kantine it' }, now)).toBe(false);
+  });
+  it('entfernt KQL-Syntax', () => {
+    expect(getSearchWords('Grösse) OR Path:"x" -b*')).toEqual(['grösse', 'or', 'path', 'x', 'b']);
+    expect(buildNewsKql({ search: 'Neue Kantine' })).toContain(' AND "neue*" AND "kantine*"');
+  });
+  it('macht aus Kategorienamen gültige, eindeutige Schlüssel', () => {
+    expect(getCategoryKey('Bau & Umwelt')).toMatch(/^[a-z0-9_]+$/);
+    expect(getCategoryKey('A.B')).not.toBe(getCategoryKey('A B'));
+    expect(getCategoryColor({ [getCategoryKey('HR')]: 'green' }, 'hr')).toBe('#0b6a0b');
+    expect(getCategoryColor(undefined, 'HR')).toBeUndefined();
   });
 });
 

@@ -4,6 +4,7 @@ $subtext: var(--newsSubtext, #605e5c);
 $accent: var(--newsAccent, #0078d4);
 $divider: var(--newsDivider, #edebe9);
 $neutral: var(--newsNeutral, #f3f2f1);
+$important: #a4262c;
 
 @mixin clamp($lines) {
   display: -webkit-box;
@@ -47,6 +48,19 @@ $neutral: var(--newsNeutral, #f3f2f1);
 
 .add {
   margin: 0 0 8px -4px;
+}
+
+.search {
+  margin: 16px 0;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .hints {
@@ -152,6 +166,9 @@ $neutral: var(--newsNeutral, #f3f2f1);
 }
 
 .meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
   margin-top: 6px;
 }
 
@@ -161,6 +178,30 @@ $neutral: var(--newsNeutral, #f3f2f1);
   align-items: center;
   gap: 4px 8px;
   margin-bottom: 4px;
+}
+
+.importantLabel {
+  padding: 2px 8px;
+  color: #fff;
+  background: $important;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pickDot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 50%;
 }
 
 .category {
@@ -285,6 +326,22 @@ $neutral: var(--newsNeutral, #f3f2f1);
   .category,
   .site {
     color: #fff;
+  }
+}
+
+// Wichtige Meldung: roter Balken links, bei Text über dem Bild oben
+.important {
+  padding-left: 14px;
+  border-left: 4px solid $important;
+
+  &.overlay {
+    padding-left: 0;
+    border-top: 4px solid $important;
+    border-left: 0;
+  }
+
+  &.slide {
+    padding-left: 0;
   }
 }
 

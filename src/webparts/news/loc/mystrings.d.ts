@@ -98,6 +98,25 @@ declare interface INewsWebPartStrings {
   ViewSingular: string;
   ViewPlural: string;
   PeopleHint: string;
+  Important: string;
+  ImportantFieldLabel: string;
+  ShowReactionsLabel: string;
+  LikeSingular: string;
+  LikePlural: string;
+  CommentSingular: string;
+  CommentPlural: string;
+  SearchPlaceholder: string;
+  EmptySearch: string;
+  CategoryColorLabel: string;
+  ColorNone: string;
+  ColorBlue: string;
+  ColorTeal: string;
+  ColorGreen: string;
+  ColorOrange: string;
+  ColorPurple: string;
+  ColorPink: string;
+  ColorBrown: string;
+  ColorGray: string;
 }
 
 declare module 'NewsWebPartStrings' {

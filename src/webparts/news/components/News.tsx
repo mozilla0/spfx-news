@@ -1,10 +1,11 @@
 import * as React from 'react';
 import {
-  ActionButton, DefaultButton, IPartialTheme, Link, MessageBar, MessageBarType, Panel, PanelType, Shimmer, ShimmerElementType, ThemeProvider
+  ActionButton, DefaultButton, IPartialTheme, Link, MessageBar, MessageBarType, Panel, PanelType, SearchBox, Shimmer, ShimmerElementType, ThemeProvider
 } from '@fluentui/react';
 import * as strings from 'NewsWebPartStrings';
 import styles from './News.module.scss';
-import { INewsItem, INewsQuery, INewsResult, NewsLayout } from '../model/types';
+import { INewsItem, INewsQuery, INewsResult, INewsStats, NewsLayout } from '../model/types';
+import { getCategoryColor } from '../model/colors';
 import { INewsService } from '../services/NewsService';
 import { INewsDisplayOptions, NewsCard } from './NewsCard';
 import { getItemCount, NewsLayouts } from './NewsLayouts';
@@ -35,7 +36,7 @@ export interface INewsProps {
   theme?: IPartialTheme;
   /** Designfarben als CSS-Variablen, auch für das Panel ausserhalb des Webparts */
   colors: React.CSSProperties;
-  onItemsLoaded: (items: INewsItem[]) => void;
+  onLoaded: (items: INewsItem[], categories: string[]) => void;
 }
 
 interface INewsData {
@@ -47,9 +48,10 @@ interface INewsData {
 const SEE_ALL_STEP: number = 30;
 const MAX_TIMEOUT: number = 6 * 60 * 60 * 1000;
 
-function useNews(service: INewsService, query: INewsQuery | undefined, count: number, showViews: boolean): INewsData {
+function useNews(service: INewsService, query: INewsQuery | undefined, count: number, options: INewsDisplayOptions): INewsData {
+  const { showViews, showReactions } = options;
   const [data, setData] = React.useState<INewsData>({ loading: true });
-  const [views, setViews] = React.useState<Record<string, number>>({});
+  const [stats, setStats] = React.useState<Record<string, INewsStats>>({});
   const [refresh, setRefresh] = React.useState(0);
   // Inhaltlich vergleichen: das Webpart erstellt die Abfrage bei jedem Rendern neu
   const queryKey: string = query ? JSON.stringify(query) : '';
@@ -67,19 +69,18 @@ function useNews(service: INewsService, query: INewsQuery | undefined, count: nu
     return () => { cancelled = true; };
   }, [service, queryKey, count, refresh]);
 
-  // Aufrufe nachladen, damit die News nicht darauf warten müssen
+  // Aufrufe und Reaktionen nachladen, damit die News nicht darauf warten müssen
   const loaded: INewsItem[] | undefined = data.result?.items;
   React.useEffect(() => {
-    if (!showViews || !loaded?.length) {
+    if (!(showViews || showReactions) || !loaded?.length) {
       return undefined;
     }
     let cancelled: boolean = false;
-    service.loadViews(loaded).then(
-      found => !cancelled && setViews(found),
-      error => console.warn('[News] Aufrufe nicht lesbar', error)
-    ).catch(console.error);
+    service.loadStats(loaded, { views: showViews, reactions: showReactions })
+      .then(found => !cancelled && setStats(found))
+      .catch(error => console.warn('[News] Aufrufe oder Reaktionen nicht lesbar', error));
     return () => { cancelled = true; };
-  }, [service, loaded, showViews]);
+  }, [service, loaded, showViews, showReactions]);
 
   // Offene Seiten zum nächsten Von/Bis-Zeitpunkt aktualisieren
   const nextChange: number | undefined = data.result?.nextChange?.getTime();
@@ -92,9 +93,9 @@ function useNews(service: INewsService, query: INewsQuery | undefined, count: nu
     return () => window.clearTimeout(timer);
   }, [nextChange, refresh]);
 
-  return React.useMemo(() => data.result && showViews
-    ? { ...data, result: { ...data.result, items: data.result.items.map(i => ({ ...i, views: views[i.key] })) } }
-    : data, [data, views, showViews]);
+  return React.useMemo(() => data.result
+    ? { ...data, result: { ...data.result, items: data.result.items.map(i => ({ ...i, stats: stats[i.key] })) } }
+    : data, [data, stats]);
 }
 
 const Loading: React.FC = () => (
@@ -109,12 +110,45 @@ const Loading: React.FC = () => (
   </div>
 );
 
-const SeeAllPanel: React.FC<{ props: INewsProps; onDismiss: () => void }> = ({ props, onDismiss }) => {
+const CategoryPicker: React.FC<{
+  categories: string[]; colors?: Record<string, string>; selected?: string; onSelect: (category?: string) => void;
+}> = ({ categories, colors, selected, onSelect }) => (
+  <div className={styles.picker} role="group" aria-label={strings.CategoriesLabel}>
+    {[undefined, ...categories].map(c => {
+      const color: string | undefined = c && getCategoryColor(colors, c);
+      return <button
+        key={c || ''} type="button" aria-pressed={c === selected}
+        className={`${styles.pick} ${c === selected ? styles.pickActive : ''}`} onClick={() => onSelect(c)}
+        style={color && c === selected ? { background: color, borderColor: color, color: '#fff' } : undefined}
+      >
+        {color && c !== selected && <span className={styles.pickDot} style={{ background: color }} />}
+        {c || strings.AllCategories}
+      </button>;
+    })}
+  </div>
+);
+
+const SeeAllPanel: React.FC<{ props: INewsProps; picker: React.ReactNode; onDismiss: () => void }> = ({ props, picker, onDismiss }) => {
   const [count, setCount] = React.useState(SEE_ALL_STEP);
-  const { result, error, loading } = useNews(props.service, props.query, count, props.options.showViews);
+  const [input, setInput] = React.useState('');
+  const [search, setSearch] = React.useState('');
+  // Erst suchen, wenn die Eingabe kurz ruht
+  React.useEffect(() => {
+    const text: string = input.trim();
+    const timer: number = window.setTimeout(() => {
+      setSearch(text.length > 1 ? text : '');
+      setCount(SEE_ALL_STEP);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [input]);
+  const query: INewsQuery = { ...props.query, filter: { ...props.query.filter, search: search || undefined } };
+  const { result, error, loading } = useNews(props.service, query, count, props.options);
   return (
     <Panel isOpen isLightDismiss type={PanelType.medium} headerText={props.title || strings.DefaultTitle} closeButtonAriaLabel={strings.Close} onDismiss={onDismiss}>
-      <div className={styles.panelList} style={props.colors}>
+      <SearchBox className={styles.search} placeholder={strings.SearchPlaceholder} ariaLabel={strings.SearchPlaceholder} value={input} onChange={(_, value) => setInput(value || '')} />
+      <div style={props.colors}>{picker}</div>
+      <div className={styles.panelList} style={props.colors} aria-live="polite">
+        {!loading && !error && !result?.items.length && <div className={styles.empty}>{search ? strings.EmptySearch.replace('{0}', search) : strings.Empty}</div>}
         {result?.items.map(item => <NewsCard key={item.key} item={item} options={props.options} className={styles.row} imageWidth={400} />)}
         {loading && <Loading />}
         {error && <MessageBar messageBarType={MessageBarType.error}>{strings.LoadError}</MessageBar>}
@@ -123,19 +157,6 @@ const SeeAllPanel: React.FC<{ props: INewsProps; onDismiss: () => void }> = ({ p
     </Panel>
   );
 };
-
-const CategoryPicker: React.FC<{ categories: string[]; selected?: string; onSelect: (category?: string) => void }> = ({ categories, selected, onSelect }) => (
-  <div className={styles.picker} role="group" aria-label={strings.CategoriesLabel}>
-    {[undefined, ...categories].map(c => (
-      <button
-        key={c || ''} type="button" aria-pressed={c === selected}
-        className={`${styles.pick} ${c === selected ? styles.pickActive : ''}`} onClick={() => onSelect(c)}
-      >
-        {c || strings.AllCategories}
-      </button>
-    ))}
-  </div>
-);
 
 /** Hinweise nur für Bearbeitende */
 const EditorHints: React.FC<{ result: INewsResult; query: INewsQuery }> = ({ result, query }) => {
@@ -174,16 +195,16 @@ const News: React.FC<INewsProps> = ({ query: baseQuery, ...rest }) => {
   const [foundCategories, setFoundCategories] = React.useState<string[]>([]);
   const query: INewsQuery = { ...baseQuery, filter: { ...baseQuery.filter, category } };
   const props: INewsProps = { ...rest, query };
-  const { service, layout, isEditMode, onItemsLoaded } = props;
+  const { service, layout, isEditMode, onLoaded } = props;
   const count: number = getItemCount(layout, props.itemCount);
-  const { result, error, loading } = useNews(service, props.setupMessage ? undefined : query, count, props.options.showViews);
+  const { result, error, loading } = useNews(service, props.setupMessage ? undefined : query, count, props.options);
   const [seeAll, setSeeAll] = React.useState(false);
   const [createState, setCreateState] = React.useState<'idle' | 'busy' | 'failed'>('idle');
   const items: INewsItem[] = result?.items || [];
 
   React.useEffect(() => {
     if (result) {
-      onItemsLoaded(result.items);
+      onLoaded(result.items, result.categories);
       if (!category) {
         // Nur die ungefilterte Abfrage kennt alle Kategorien
         setFoundCategories(result.categories);
@@ -195,6 +216,10 @@ const News: React.FC<INewsProps> = ({ query: baseQuery, ...rest }) => {
   React.useEffect(() => setCategory(undefined), [baseKey, props.categoryPicker]);
 
   const categories: string[] = props.categoryList.length ? props.categoryList : foundCategories;
+
+  const picker: JSX.Element | null = props.categoryPicker && categories.length > 0
+    ? <CategoryPicker categories={categories} colors={props.options.categoryColors} selected={category} onSelect={setCategory} />
+    : null;
 
   const isEmpty: boolean = !loading && !error && !items.length;
   if (isEmpty && props.hideWhenEmpty && !category && !isEditMode) {
@@ -231,7 +256,7 @@ const News: React.FC<INewsProps> = ({ query: baseQuery, ...rest }) => {
       {props.setupMessage
         ? isEditMode && <MessageBar>{props.setupMessage}</MessageBar>
         : <>
-          {props.categoryPicker && categories.length > 0 && <CategoryPicker categories={categories} selected={category} onSelect={setCategory} />}
+          {picker}
           {loading && !result && <Loading />}
           {error && (
             <MessageBar messageBarType={MessageBarType.error} isMultiline>
@@ -247,7 +272,7 @@ const News: React.FC<INewsProps> = ({ query: baseQuery, ...rest }) => {
             />
           )}
         </>}
-      {seeAll && <SeeAllPanel props={props} onDismiss={() => setSeeAll(false)} />}
+      {seeAll && <SeeAllPanel props={props} picker={picker} onDismiss={() => setSeeAll(false)} />}
     </ThemeProvider>
   );
 };
