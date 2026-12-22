@@ -70,6 +70,16 @@ Neben «Wichtigste Meldung» (oben) gibt es:
 
 Farben folgen dem Design der Website bzw. des Bereichs. Der Kontrastmodus von Windows wird unterstützt.
 
+## Einstellungen
+
+Der Eigenschaftenbereich hat drei Seiten. Bei «Ausgewählte Websites» kommt pro Website eine eigene Gruppe mit Filter dazu.
+
+| 1: Quelle, Layout, Anzeige | 1: mit ausgewählten Websites | 2: Von/Bis, Kategorien, Filter | 3: Beiträge anordnen |
+|---|---|---|---|
+| <img src="docs/screenshots/einstellungen-quelle.webp" width="220" alt="Seite 1 mit Newsquelle, Layout und Anzeigeoptionen"> | <img src="docs/screenshots/einstellungen-websites.webp" width="220" alt="Seite 1 mit zwei Websites, je mit URL und eigenem Filter"> | <img src="docs/screenshots/einstellungen-veroeffentlichung.webp" width="220" alt="Seite 2 mit Spalten für Von, Bis und Wichtig, Kategoriefarben und Filtern"> | <img src="docs/screenshots/einstellungen-anordnen.webp" width="220" alt="Seite 3 mit einem Beitrag, der an Position 2 angeheftet ist"> |
+
+<sub>Felder und Texte stammen aus dem echten Code, der Rahmen von SharePoint ist nachgebildet.</sub>
+
 ## Installation
 
 Das fertige Paket liegt unter [Releases](https://github.com/mozilla0/spfx-news/releases). Selbst bauen:
