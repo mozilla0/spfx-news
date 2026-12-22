@@ -1,0 +1,577 @@
+// Farben kommen als CSS-Variablen aus dem Site- bzw. Bereichsdesign (siehe NewsWebPart.onThemeChanged)
+$text: var(--newsText, #323130);
+$subtext: var(--newsSubtext, #605e5c);
+$accent: var(--newsAccent, #0078d4);
+$divider: var(--newsDivider, #edebe9);
+$neutral: var(--newsNeutral, #f3f2f1);
+
+@mixin clamp($lines) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: $lines;
+  overflow: hidden;
+}
+
+.news {
+  container-type: inline-size;
+  color: $text;
+  background: transparent;
+}
+
+.header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.heading,
+.headingInput {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: $text;
+  font-family: inherit;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.headingInput {
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dashed $subtext;
+  background: transparent;
+}
+
+.add {
+  margin: 0 0 8px -4px;
+}
+
+.hints {
+  margin-bottom: 16px;
+}
+
+.empty {
+  padding: 24px 0;
+  color: $subtext;
+}
+
+.shimmer {
+  margin: 12px 0;
+}
+
+.panelList {
+  display: grid;
+  gap: 20px;
+  padding-top: 16px;
+}
+
+// ---------- Karte ----------
+.card {
+  display: block;
+  position: relative;
+  color: $text;
+  text-decoration: none;
+
+  &:hover,
+  &:focus {
+    color: $text;
+    text-decoration: none;
+  }
+
+  &:hover .title {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $accent;
+    outline-offset: 2px;
+  }
+}
+
+.media {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  background: $neutral;
+}
+
+.image,
+.placeholder {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.image {
+  object-fit: cover;
+}
+
+.placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: $subtext;
+  background: $neutral;
+  font-size: 32px;
+}
+
+.body {
+  min-width: 0;
+}
+
+.title {
+  @include clamp(3);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.external {
+  margin-left: 6px;
+  font-size: 12px;
+}
+
+.description {
+  @include clamp(3);
+  margin-top: 4px;
+  color: $subtext;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.meta,
+.site {
+  color: $subtext;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.meta {
+  margin-top: 6px;
+}
+
+.origin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 4px;
+}
+
+.category {
+  padding: 0 6px;
+  color: $text;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.pick {
+  min-height: 32px;
+  padding: 4px 14px;
+  color: $text;
+  border: 1px solid $subtext;
+  border-radius: 16px;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+
+  &:hover {
+    border-color: $accent;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $accent;
+    outline-offset: 2px;
+  }
+}
+
+.pickActive {
+  color: var(--newsOnAccent, #fff);
+  border-color: $accent;
+  background: $accent;
+}
+
+.orgLabel {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 8px;
+  overflow: hidden;
+  color: var(--newsOnAccent, #fff);
+  background: $accent;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// Bild links, Text rechts
+.row {
+  display: grid;
+  grid-template-columns: minmax(96px, 38%) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+// Bild oben, Text unten
+.stacked .body {
+  padding-top: 10px;
+}
+
+.compactRow {
+  padding: 10px 0;
+  border-bottom: 1px solid $divider;
+
+  &:last-child {
+    border-bottom: 0;
+  }
+
+  .title {
+    font-size: 14px;
+  }
+}
+
+// Text über dem Bild
+.overlay {
+  overflow: hidden;
+  color: #fff;
+
+  &:hover,
+  &:focus {
+    color: #fff;
+  }
+
+  .media {
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+  }
+
+  .placeholder {
+    align-items: flex-start;
+    padding-top: 24px;
+  }
+
+  .body {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    padding: 48px 16px 14px;
+    background: linear-gradient(transparent, rgba(0, 0, 0, .72) 45%, rgba(0, 0, 0, .82));
+  }
+
+  .description {
+    @include clamp(2);
+  }
+
+  .description,
+  .meta,
+  .category,
+  .site {
+    color: #fff;
+  }
+}
+
+// ---------- Layouts ----------
+.topStory {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 28px;
+
+  > .stacked .title {
+    font-size: 24px;
+  }
+}
+
+.topStoryRest {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+}
+
+.list {
+  display: grid;
+  gap: 20px;
+
+  .row {
+    grid-template-columns: min(38%, 260px) 1fr;
+  }
+}
+
+.compact {
+  border-top: 1px solid $divider;
+}
+
+.sideBySide {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px 32px;
+}
+
+.hub {
+  display: grid;
+  grid-template-columns: 3fr 1fr;
+  gap: 32px;
+}
+
+.hubCards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: start;
+  gap: 28px 24px;
+}
+
+.hubHeadlines {
+  align-self: start;
+  padding-left: 24px;
+  border-left: 1px solid $divider;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 8px;
+  height: 440px;
+
+  > :first-child {
+    grid-row: span 2;
+
+    .title {
+      font-size: 24px;
+    }
+  }
+}
+
+.tiles1 {
+  grid-template-columns: 1fr;
+}
+
+.tiles2 {
+  grid-template-columns: 1fr 1fr;
+
+  > :last-child {
+    grid-row: span 2;
+  }
+}
+
+.tiles3 {
+  grid-template-columns: 2fr 1fr;
+}
+
+.tiles4 > :nth-child(2) {
+  grid-column: span 2;
+}
+
+.tiles5 {
+  grid-template-columns: 2fr 1fr 1fr;
+}
+
+.slide {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  background: $neutral;
+
+  .media {
+    aspect-ratio: auto;
+    height: 380px;
+  }
+
+  .body {
+    align-self: center;
+    padding: 24px 32px;
+  }
+
+  .title {
+    font-size: 24px;
+  }
+
+  .description {
+    @include clamp(5);
+    margin-top: 10px;
+  }
+}
+
+.filmstrip {
+  display: flex;
+  gap: 8px;
+  height: 380px;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+}
+
+.frame {
+  flex: 0 0 24%;
+  transition: flex-basis .35s ease;
+}
+
+.frameActive {
+  flex-basis: 56%;
+
+  .title {
+    font-size: 24px;
+  }
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.dots {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.dot {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+
+  &::before {
+    display: block;
+    width: 8px;
+    height: 8px;
+    margin: auto;
+    border: 1px solid $subtext;
+    border-radius: 50%;
+    content: '';
+  }
+
+  &:focus-visible {
+    outline: 2px solid $accent;
+  }
+}
+
+.dotActive::before {
+  border-color: $accent;
+  background: $accent;
+}
+
+// ---------- Schmale Bereiche (Spaltenbreite statt Bildschirmbreite) ----------
+@container (max-width: 760px) {
+  .hub {
+    grid-template-columns: 1fr;
+  }
+
+  .hubHeadlines {
+    padding: 0;
+    border-left: 0;
+    border-top: 1px solid $divider;
+  }
+
+  .tiles {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1.4fr 1fr 1fr;
+    height: 560px;
+
+    > :first-child {
+      grid-row: auto;
+      grid-column: 1 / -1;
+    }
+  }
+
+  .tiles1,
+  .tiles2 {
+    grid-template-rows: none;
+  }
+
+  .tiles3 {
+    grid-template-rows: 1.4fr 1fr;
+
+    > :last-child {
+      grid-column: auto;
+    }
+  }
+
+  .tiles2 > :last-child {
+    grid-row: auto;
+    grid-column: 1 / -1;
+  }
+
+  .tiles4 > :nth-child(2) {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 600px) {
+  .topStory,
+  .sideBySide,
+  .slide {
+    grid-template-columns: 1fr;
+  }
+
+  .slide .media {
+    height: 220px;
+  }
+
+  .slide .body {
+    align-self: start;
+    min-height: 170px;
+    padding: 16px;
+  }
+
+  .frame {
+    flex-basis: 30%;
+  }
+
+  .frameActive {
+    flex-basis: 85%;
+  }
+
+  .frame:not(.frameActive) .meta {
+    display: none;
+  }
+}
+
+@container (max-width: 420px) {
+  .hubCards {
+    grid-template-columns: 1fr;
+  }
+
+  .compactInNarrow {
+    .row .media,
+    .stacked .media,
+    .row .description,
+    .stacked .description {
+      display: none;
+    }
+
+    .row {
+      grid-template-columns: 1fr;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame {
+    transition: none;
+  }
+
+  .filmstrip {
+    scroll-behavior: auto;
+  }
+}

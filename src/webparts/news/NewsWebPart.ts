@@ -1,0 +1,515 @@
+import * as React from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { DisplayMode, Version } from '@microsoft/sp-core-library';
+import {
+  type IPropertyPaneConfiguration, type IPropertyPaneDropdownOption, type IPropertyPaneField, type IPropertyPaneGroup,
+  PropertyPaneButton, PropertyPaneButtonType, PropertyPaneCheckbox, PropertyPaneDropdown, PropertyPaneLabel, PropertyPaneSlider, PropertyPaneTextField, PropertyPaneToggle
+} from '@microsoft/sp-property-pane';
+import { BaseClientSideWebPart } from '@microsoft/sp-webpart-base';
+import { type IReadonlyTheme } from '@microsoft/sp-component-base';
+import { SPPermission } from '@microsoft/sp-page-context';
+import type { IPartialTheme } from '@fluentui/react';
+
+import * as strings from 'NewsWebPartStrings';
+import News, { type INewsProps } from './components/News';
+import { getItemCount } from './components/NewsLayouts';
+import { type IFieldOption, type IHubOption, type INewsItem, type INewsQuery, type ISourceSite, type NewsLayout, type NewsSource } from './model/types';
+import { parseSiteUrls } from './model/newsLogic';
+import { NewsService } from './services/NewsService';
+
+/** Eintrag unter «Ausgewählte Websites» */
+export interface ISiteEntry {
+  url?: string;
+  field?: string;
+  value?: string;
+  title?: string;
+  author?: string;
+  days?: number;
+}
+
+export interface INewsWebPartProps {
+  title: string;
+  source: NewsSource;
+  sites?: ISiteEntry[];
+  /** Bis Version 1.0: URLs zeilenweise, wird beim Laden nach `sites` übernommen */
+  selectedSites?: string;
+  excludedSites?: string;
+  /** Hub-ID → ausgewählt */
+  selectedHubs?: Record<string, boolean>;
+  layout: NewsLayout;
+  itemCount: number;
+  compact: boolean;
+  compactInNarrow: boolean;
+  autoplay: boolean;
+  interval: number;
+  showTitle: boolean;
+  hideWhenEmpty: boolean;
+  seeAllUrl?: string;
+  showDescription: boolean;
+  showAuthor: boolean;
+  showDate: boolean;
+  showSite: boolean;
+  showViews?: boolean;
+  categoryField?: string;
+  showCategory?: boolean;
+  categoryPicker?: boolean;
+  categoryList?: string;
+  fromField: string;
+  untilField: string;
+  filterTitle?: string;
+  filterAuthor?: string;
+  filterDays: number;
+  filterField?: string;
+  filterValue?: string;
+  audienceTargeting: boolean;
+  /** `p1` … → Schlüssel des angehefteten Beitrags */
+  pins?: Record<string, string>;
+}
+
+const NATIVE_FROM_FIELD: string = 'PublishStartDate';
+const FILTERABLE_TYPES: string[] = ['Text', 'Choice', 'MultiChoice', 'Number', 'TaxonomyFieldType', 'TaxonomyFieldTypeMulti'];
+const SEARCH_SOURCES: NewsSource[] = ['hub', 'selectedHubs', 'organization', 'recommended', 'tenant'];
+
+export default class NewsWebPart extends BaseClientSideWebPart<INewsWebPartProps> {
+  private _root: Root | undefined;
+  private _service!: NewsService;
+  private _theme: IReadonlyTheme | undefined;
+  private _colors: Record<string, string | undefined> = {};
+  private _fields: IFieldOption[] = [];
+  /** Spalten der einzeln angegebenen Websites, nach URL */
+  private readonly _siteFields: Map<string, IFieldOption[]> = new Map();
+  private _hubs: IHubOption[] | undefined;
+  /** Alle seit dem Öffnen gesehenen Beiträge, als Auswahl zum Anheften */
+  private readonly _knownItems: Map<string, INewsItem> = new Map();
+
+  public render(): void {
+    const p: INewsWebPartProps = this.properties;
+    const { pageContext } = this.context;
+    const query: INewsQuery = this._getQuery();
+    const element: React.ReactElement<INewsProps> = React.createElement(News, {
+      service: this._service,
+      query,
+      setupMessage: this._getSetupMessage(query),
+      title: p.title,
+      onTitleChange: title => {
+        this.properties.title = title;
+        this.render();
+      },
+      layout: p.layout,
+      itemCount: p.itemCount,
+      compact: p.compact,
+      compactInNarrow: p.compactInNarrow,
+      autoplay: p.autoplay,
+      interval: p.interval,
+      options: {
+        // Datumsformate nach Schweizer Konvention, sofern die Oberfläche deutsch ist
+        locale: pageContext.cultureInfo.currentUICultureName.replace(/^de(-DE)?$/i, 'de-CH'),
+        showDescription: p.showDescription,
+        showAuthor: p.showAuthor,
+        showDate: p.showDate,
+        showSite: p.showSite && p.source !== 'thisSite',
+        showCategory: p.showCategory !== false,
+        showViews: !!p.showViews
+      },
+      categoryPicker: !!p.categoryPicker && !!p.categoryField,
+      categoryList: (p.categoryList || '').split(';').map(c => c.trim()).filter((c, i, all) => c && all.indexOf(c) === i),
+      showTitle: p.showTitle,
+      hideWhenEmpty: p.hideWhenEmpty,
+      seeAllUrl: /^(https:\/\/|\/)/i.test((p.seeAllUrl || '').trim()) ? (p.seeAllUrl || '').trim() : '',
+      canCreate: pageContext.web.permissions.hasPermission(SPPermission.addListItems),
+      isEditMode: this.displayMode === DisplayMode.Edit,
+      theme: this._theme as IPartialTheme | undefined,
+      colors: this._colors as React.CSSProperties,
+      onItemsLoaded: items => this._rememberItems(items)
+    });
+
+    if (!this._root) {
+      this._root = createRoot(this.domElement);
+    }
+    this._root.render(element);
+  }
+
+  protected async onInit(): Promise<void> {
+    if (this.properties.selectedSites && !this.properties.sites) {
+      this.properties.sites = parseSiteUrls(this.properties.selectedSites, this._origin).map(url => ({ url }));
+      this.properties.selectedSites = undefined;
+    }
+    this._service = new NewsService(this.context, this.displayMode !== DisplayMode.Edit);
+  }
+
+  protected onDisplayModeChanged(): void {
+    this._service = new NewsService(this.context, this.displayMode !== DisplayMode.Edit);
+  }
+
+  protected onThemeChanged(currentTheme: IReadonlyTheme | undefined): void {
+    if (!currentTheme) {
+      return;
+    }
+    this._theme = currentTheme;
+    const { semanticColors, palette } = currentTheme;
+    this._colors = {
+      '--newsText': semanticColors?.bodyText,
+      '--newsSubtext': semanticColors?.bodySubtext,
+      '--newsAccent': semanticColors?.primaryButtonBackground || palette?.themePrimary,
+      '--newsOnAccent': semanticColors?.primaryButtonText,
+      '--newsDivider': semanticColors?.bodyDivider,
+      '--newsNeutral': palette?.neutralLighter
+    };
+  }
+
+  protected onDispose(): void {
+    this._root?.unmount();
+    this._root = undefined;
+  }
+
+  protected get dataVersion(): Version {
+    return Version.parse('1.0');
+  }
+
+  private get _origin(): string {
+    return new URL(this.context.pageContext.web.absoluteUrl).origin;
+  }
+
+  private _getSites(): ISourceSite[] {
+    const sites: ISourceSite[] = [];
+    (this.properties.sites || []).forEach(entry => {
+      const url: string | undefined = parseSiteUrls(entry.url, this._origin)[0];
+      if (url) {
+        sites.push({
+          url,
+          field: entry.field || undefined,
+          filter: {
+            title: entry.title || undefined,
+            author: entry.author || undefined,
+            lastDays: entry.days || undefined,
+            fieldValue: entry.value || undefined
+          }
+        });
+      }
+    });
+    return sites;
+  }
+
+  private _getQuery(): INewsQuery {
+    const p: INewsWebPartProps = this.properties;
+    const origin: string = this._origin;
+    const hubs: Record<string, boolean> = p.selectedHubs || {};
+    const pins: string[] = [];
+    for (let position: number = 1; position <= getItemCount(p.layout, p.itemCount); position++) {
+      pins.push(p.pins?.[`p${position}`] || '');
+    }
+    return {
+      source: p.source,
+      selectedSites: p.source === 'selectedSites' ? this._getSites() : [],
+      selectedHubIds: p.source === 'selectedHubs' ? Object.keys(hubs).filter(id => hubs[id]) : [],
+      excludedSites: SEARCH_SOURCES.indexOf(p.source) !== -1 ? parseSiteUrls(p.excludedSites, origin) : [],
+      fromField: p.fromField || undefined,
+      untilField: p.untilField || undefined,
+      filterField: p.filterField && p.filterValue ? p.filterField : undefined,
+      categoryField: p.categoryField || undefined,
+      filter: {
+        title: p.filterTitle || undefined,
+        author: p.filterAuthor || undefined,
+        lastDays: p.filterDays || undefined,
+        fieldValue: (p.filterField && p.filterValue) || undefined
+      },
+      audienceTargeting: p.audienceTargeting,
+      pins
+    };
+  }
+
+  private _getSetupMessage(query: INewsQuery): string | undefined {
+    if (query.source === 'selectedSites' && !query.selectedSites.length) {
+      return strings.SetupSites;
+    }
+    return query.source === 'selectedHubs' && !query.selectedHubIds.length ? strings.SetupHubs : undefined;
+  }
+
+  private _rememberItems(items: INewsItem[]): void {
+    const before: number = this._knownItems.size;
+    items.forEach(i => this._knownItems.set(i.key, i));
+    if (this._knownItems.size !== before && this.context.propertyPane.isPropertyPaneOpen()) {
+      this.context.propertyPane.refresh();
+    }
+  }
+
+  // ---------- Eigenschaftenbereich ----------
+
+  private _loadSiteFields(): void {
+    if (this.properties.source !== 'selectedSites') {
+      return;
+    }
+    this._getSites().filter(s => !this._siteFields.has(s.url)).forEach(({ url }) => {
+      this._siteFields.set(url, []);
+      this._service.getFieldOptions(url).then(fields => {
+        this._siteFields.set(url, fields);
+        this.context.propertyPane.refresh();
+      }).catch(error => console.warn(`[News] Spalten von ${url} nicht lesbar`, error));
+    });
+  }
+
+  protected onPropertyPaneFieldChanged(propertyPath: string): void {
+    if (propertyPath === 'source') {
+      if (this.properties.source === 'selectedSites' && !this.properties.sites?.length) {
+        this.properties.sites = [{}];
+      }
+      this.context.propertyPane.refresh();
+    }
+    this._loadSiteFields();
+  }
+
+  protected onPropertyPaneConfigurationStart(): void {
+    this._loadSiteFields();
+    const refresh = (): void => this.context.propertyPane.refresh();
+    if (!this._fields.length) {
+      this._service.getFieldOptions().then(fields => {
+        this._fields = fields;
+        refresh();
+      }).catch(error => console.warn('[News] Spalten nicht lesbar', error));
+    }
+    if (!this._hubs) {
+      this._service.getHubOptions().then(hubs => {
+        this._hubs = hubs;
+        refresh();
+      }).catch(error => {
+        console.warn('[News] Hubs nicht lesbar', error);
+        this._hubs = [];
+        refresh();
+      });
+    }
+    // Mehr Auswahl zum Anheften als nur die gerade angezeigten Beiträge
+    const query: INewsQuery = this._getQuery();
+    if (!this._getSetupMessage(query)) {
+      this._service.load(query, 30).then(result => this._rememberItems(result.items))
+        .catch(error => console.warn('[News] Auswahl zum Anheften nicht lesbar', error));
+    }
+  }
+
+  protected getPropertyPaneConfiguration(): IPropertyPaneConfiguration {
+    return {
+      pages: [
+        { header: { description: strings.PageSource }, groups: [this._getSourceGroup(), ...this._getSiteGroups(), this._getLayoutGroup(), this._getDisplayGroup()] },
+        { header: { description: strings.PagePublishing }, groups: [this._getPublishingGroup(), this._getCategoryGroup(), this._getFilterGroup()] },
+        { header: { description: strings.PageOrganize }, groups: [this._getPinsGroup()] }
+      ]
+    };
+  }
+
+  private _toggle(property: keyof INewsWebPartProps, label: string): IPropertyPaneField<unknown> {
+    return PropertyPaneToggle(property, { label, onText: strings.On, offText: strings.Off });
+  }
+
+  private _getSourceGroup(): IPropertyPaneGroup {
+    const { source } = this.properties;
+    const fields: IPropertyPaneField<unknown>[] = [
+      PropertyPaneDropdown('source', {
+        label: strings.SourceLabel,
+        options: [
+          { key: 'tenant', text: strings.SourceTenant },
+          { key: 'recommended', text: strings.SourceRecommended },
+          { key: 'organization', text: strings.SourceOrganization },
+          { key: 'hub', text: strings.SourceHub },
+          { key: 'selectedHubs', text: strings.SourceSelectedHubs },
+          { key: 'thisSite', text: strings.SourceThisSite },
+          { key: 'selectedSites', text: strings.SourceSelectedSites },
+          { key: 'followed', text: strings.SourceFollowed }
+        ]
+      })
+    ];
+    if (source === 'selectedHubs') {
+      if (this._hubs?.length) {
+        this._hubs.forEach(hub => fields.push(PropertyPaneCheckbox(`selectedHubs.${hub.id}`, { text: hub.title })));
+      } else {
+        fields.push(PropertyPaneLabel('', { text: this._hubs ? strings.HubsEmpty : strings.HubsLoading }));
+      }
+    }
+    if (SEARCH_SOURCES.indexOf(source) !== -1) {
+      fields.push(PropertyPaneTextField('excludedSites', { label: strings.ExcludedSitesLabel, multiline: true, rows: 3, deferredValidationTime: 800 }));
+    }
+    return { groupName: strings.GroupSource, groupFields: fields };
+  }
+
+  private _changeSites(sites: ISiteEntry[]): void {
+    this.properties.sites = sites;
+    this.context.propertyPane.refresh();
+    this.render();
+  }
+
+  /** Pro Website eine Gruppe mit URL und eigenem Filter */
+  private _getSiteGroups(): IPropertyPaneGroup[] {
+    if (this.properties.source !== 'selectedSites') {
+      return [];
+    }
+    const sites: ISiteEntry[] = this.properties.sites || [];
+    const groups: IPropertyPaneGroup[] = sites.map((entry, i) => {
+      const path = (name: keyof ISiteEntry): string => `sites[${i}].${name}`;
+      const url: string | undefined = parseSiteUrls(entry.url, this._origin)[0];
+      const fields: IFieldOption[] = (url && this._siteFields.get(url)) || [];
+      return {
+        groupName: strings.SiteGroup.replace('{0}', `${i + 1}`),
+        groupFields: [
+          PropertyPaneTextField(path('url'), { label: strings.SiteUrlLabel, placeholder: '/sites/news', deferredValidationTime: 800 }),
+          PropertyPaneDropdown(path('field'), {
+            label: strings.SiteFieldLabel,
+            options: this._fieldOptions(FILTERABLE_TYPES, entry.field, [{ key: '', text: strings.SiteFieldDefault }], fields)
+          }),
+          PropertyPaneTextField(path('value'), { label: strings.FilterValueLabel, deferredValidationTime: 500 }),
+          PropertyPaneTextField(path('title'), { label: strings.FilterTitleLabel, deferredValidationTime: 500 }),
+          PropertyPaneTextField(path('author'), { label: strings.FilterAuthorLabel, deferredValidationTime: 500 }),
+          PropertyPaneSlider(path('days'), { label: strings.FilterDaysLabel, min: 0, max: 365, step: 1 }),
+          PropertyPaneButton('', {
+            text: strings.RemoveSite, icon: 'Delete', buttonType: PropertyPaneButtonType.Command,
+            onClick: () => this._changeSites(sites.filter((_, index) => index !== i))
+          })
+        ]
+      };
+    });
+    groups.push({
+      groupFields: [PropertyPaneButton('', {
+        text: strings.AddSite, icon: 'Add', buttonType: PropertyPaneButtonType.Command, onClick: () => this._changeSites([...sites, {}])
+      })]
+    });
+    return groups;
+  }
+
+  private _getCategoryGroup(): IPropertyPaneGroup {
+    const { categoryField, categoryPicker } = this.properties;
+    // Auch Spalten anbieten, die nur in den angegebenen Websites existieren
+    const fields: IFieldOption[] = this._fields.slice();
+    this._siteFields.forEach(siteFields => siteFields.forEach(f => {
+      if (!fields.some(x => x.internalName === f.internalName)) {
+        fields.push(f);
+      }
+    }));
+    return {
+      groupName: strings.GroupCategories,
+      groupFields: [
+        PropertyPaneDropdown('categoryField', {
+          label: strings.CategoryFieldLabel, options: this._fieldOptions(FILTERABLE_TYPES, categoryField, [{ key: '', text: strings.FieldNone }], fields)
+        }),
+        ...(categoryField ? [
+          this._toggle('showCategory', strings.ShowCategoryLabel),
+          this._toggle('categoryPicker', strings.CategoryPickerLabel),
+          ...(categoryPicker ? [PropertyPaneTextField('categoryList', { label: strings.CategoryListLabel, deferredValidationTime: 500 })] : [])
+        ] : [])
+      ]
+    };
+  }
+
+  private _getLayoutGroup(): IPropertyPaneGroup {
+    const { layout, autoplay } = this.properties;
+    const fields: IPropertyPaneField<unknown>[] = [
+      PropertyPaneDropdown('layout', {
+        label: strings.GroupLayout,
+        options: [
+          { key: 'topStory', text: strings.LayoutTopStory },
+          { key: 'list', text: strings.LayoutList },
+          { key: 'sideBySide', text: strings.LayoutSideBySide },
+          { key: 'hubNews', text: strings.LayoutHubNews },
+          { key: 'carousel', text: strings.LayoutCarousel },
+          { key: 'tiles', text: strings.LayoutTiles },
+          { key: 'filmstrip', text: strings.LayoutFilmstrip }
+        ]
+      })
+    ];
+    const rotates: boolean = layout === 'carousel' || layout === 'filmstrip';
+    if (rotates || layout === 'list' || layout === 'tiles') {
+      fields.push(PropertyPaneSlider('itemCount', { label: strings.ItemCountLabel, min: 1, max: layout === 'tiles' ? 5 : 20 }));
+    }
+    if (layout === 'list') {
+      fields.push(this._toggle('compact', strings.CompactLabel));
+    }
+    if (rotates) {
+      fields.push(this._toggle('autoplay', strings.AutoplayLabel));
+      if (autoplay) {
+        fields.push(PropertyPaneSlider('interval', { label: strings.IntervalLabel, min: 2, max: 30 }));
+      }
+    } else if (layout !== 'tiles') {
+      fields.push(this._toggle('compactInNarrow', strings.CompactInNarrowLabel));
+    }
+    return { groupName: strings.GroupLayout, groupFields: fields };
+  }
+
+  private _getDisplayGroup(): IPropertyPaneGroup {
+    const { showTitle, source } = this.properties;
+    return {
+      groupName: strings.GroupDisplay,
+      groupFields: [
+        this._toggle('showTitle', strings.ShowTitleLabel),
+        ...(showTitle ? [PropertyPaneTextField('seeAllUrl', { label: strings.SeeAllUrlLabel })] : []),
+        this._toggle('hideWhenEmpty', strings.HideWhenEmptyLabel),
+        this._toggle('showDescription', strings.ShowDescriptionLabel),
+        this._toggle('showAuthor', strings.ShowAuthorLabel),
+        this._toggle('showDate', strings.ShowDateLabel),
+        this._toggle('showViews', strings.ShowViewsLabel),
+        ...(source !== 'thisSite' ? [this._toggle('showSite', strings.ShowSiteLabel)] : [])
+      ]
+    };
+  }
+
+  /** Behält einen gewählten Wert in der Liste, auch wenn die Spalte nur in anderen Websites existiert. */
+  private _fieldOptions(
+    types: string[], current: string | undefined, extra: IPropertyPaneDropdownOption[], fields: IFieldOption[] = this._fields
+  ): IPropertyPaneDropdownOption[] {
+    const options: IPropertyPaneDropdownOption[] = [
+      ...extra,
+      ...fields
+        .filter(f => types.indexOf(f.type) !== -1 && !extra.some(e => e.key === f.internalName))
+        .map(f => ({ key: f.internalName, text: `${f.title} (${f.internalName})` }))
+    ];
+    if (current && !options.some(o => o.key === current)) {
+      options.push({ key: current, text: fields.length ? strings.FieldNotOnSite.replace('{0}', current) : current });
+    }
+    return options;
+  }
+
+  private _getPublishingGroup(): IPropertyPaneGroup {
+    const { fromField, untilField } = this.properties;
+    const none: IPropertyPaneDropdownOption = { key: '', text: strings.FieldNone };
+    return {
+      groupName: strings.GroupPublishing,
+      groupFields: [
+        PropertyPaneDropdown('fromField', {
+          label: strings.FromFieldLabel,
+          options: this._fieldOptions(['DateTime'], fromField, [none, { key: NATIVE_FROM_FIELD, text: strings.FieldNative }])
+        }),
+        PropertyPaneDropdown('untilField', { label: strings.UntilFieldLabel, options: this._fieldOptions(['DateTime'], untilField, [none]) })
+      ]
+    };
+  }
+
+  private _getFilterGroup(): IPropertyPaneGroup {
+    const { filterField } = this.properties;
+    return {
+      groupName: strings.GroupFilter,
+      groupFields: [
+        PropertyPaneTextField('filterTitle', { label: strings.FilterTitleLabel, deferredValidationTime: 500 }),
+        PropertyPaneTextField('filterAuthor', { label: strings.FilterAuthorLabel, deferredValidationTime: 500 }),
+        PropertyPaneSlider('filterDays', { label: strings.FilterDaysLabel, min: 0, max: 365, step: 1 }),
+        PropertyPaneDropdown('filterField', {
+          label: strings.FilterFieldLabel, options: this._fieldOptions(FILTERABLE_TYPES, filterField, [{ key: '', text: strings.FieldNone }])
+        }),
+        ...(filterField ? [PropertyPaneTextField('filterValue', { label: strings.FilterValueLabel, deferredValidationTime: 500 })] : []),
+        this._toggle('audienceTargeting', strings.AudienceLabel)
+      ]
+    };
+  }
+
+  private _getPinsGroup(): IPropertyPaneGroup {
+    const items: IPropertyPaneDropdownOption[] = [];
+    this._knownItems.forEach(i => items.push({ key: i.key, text: i.siteTitle ? `${i.title} – ${i.siteTitle}` : i.title }));
+    const fields: IPropertyPaneField<unknown>[] = [];
+    for (let position: number = 1; position <= getItemCount(this.properties.layout, this.properties.itemCount); position++) {
+      const current: string | undefined = this.properties.pins?.[`p${position}`];
+      fields.push(PropertyPaneDropdown(`pins.p${position}`, {
+        label: strings.PositionLabel.replace('{0}', `${position}`),
+        options: [
+          { key: '', text: strings.Automatic },
+          ...(current && !this._knownItems.has(current) ? [{ key: current, text: strings.PinnedUnavailable }] : []),
+          ...items
+        ]
+      }));
+    }
+    return { groupName: strings.GroupPins, groupFields: fields };
+  }
+}

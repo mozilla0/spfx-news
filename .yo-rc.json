@@ -1,0 +1,21 @@
+{
+  "@microsoft/generator-sharepoint": {
+    "whichFolder": "subdir",
+    "solutionName": "spfx-news",
+    "environment": "spo",
+    "packageManager": "npm",
+    "useGulp": false,
+    "componentType": "webpart",
+    "template": "react",
+    "componentName": "News",
+    "plusBeta": false,
+    "isCreatingSolution": true,
+    "nodeVersion": "22.24.0",
+    "sdksVersions": {},
+    "version": "1.24.2",
+    "libraryName": "spfx-news",
+    "libraryId": "943a05fa-ca3b-4d69-aad3-0d6dede1c6bb",
+    "solutionShortDescription": "spfx-news description",
+    "skipFeatureDeployment": true
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/package-solution.schema.json",
+  "solution": {
+    "name": "SPFx News",
+    "id": "943a05fa-ca3b-4d69-aad3-0d6dede1c6bb",
+    "version": "1.1.0.0",
+    "includeClientSideAssets": true,
+    "skipFeatureDeployment": true,
+    "developer": {
+      "name": "",
+      "websiteUrl": "",
+      "privacyUrl": "",
+      "termsOfUseUrl": "",
+      "mpnId": "Undefined-1.24.2"
+    },
+    "metadata": {
+      "shortDescription": {
+        "default": "News web part with publish from/until",
+        "de-de": "News-Webpart mit Veröffentlichung von/bis"
+      },
+      "longDescription": {
+        "default": "News from a site, hubs, organisation news sites or the entire tenant in seven layouts, with publish from/until.",
+        "de-de": "News aus Website, Hubs, Unternehmensnews oder dem ganzen Tenant in sieben Layouts, mit Veröffentlichung von/bis."
+      },
+      "screenshotPaths": [],
+      "videoUrl": "",
+      "categories": []
+    },
+    "features": [
+      {
+        "title": "SPFx News",
+        "description": "News-Webpart mit Veröffentlichung von/bis",
+        "id": "b55e47fa-f552-4e68-a797-139ac7b79391",
+        "version": "1.1.0.0"
+      }
+    ],
+    "webApiPermissionRequests": [
+      {
+        "resource": "Microsoft Graph",
+        "scope": "User.Read"
+      },
+      {
+        "resource": "Microsoft Graph",
+        "scope": "People.Read"
+      }
+    ]
+  },
+  "paths": {
+    "zippedPackage": "solution/spfx-news.sppkg"
+  }
+}

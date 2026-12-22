@@ -1,0 +1,53 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx/client-side-web-part-manifest.schema.json",
+  "id": "00bf2df5-60ee-45b2-9aee-de4147220550",
+  "alias": "NewsWebPart",
+  "componentType": "WebPart",
+
+  // The "*" signifies that the version should be taken from the package.json
+  "version": "*",
+  "manifestVersion": 2,
+
+  // If true, the component can only be installed on sites where Custom Script is allowed.
+  // Components that allow authors to embed arbitrary script code should set this to true.
+  // https://support.office.com/en-us/article/Turn-scripting-capabilities-on-or-off-1f2c515f-5d7e-448a-9fd7-835da935584f
+  "requiresCustomScript": false,
+  "supportedHosts": ["SharePointWebPart", "TeamsPersonalApp", "TeamsTab", "SharePointFullPage"],
+  "supportsFullBleed": true,
+  "supportsThemeVariants": true,
+
+  "preconfiguredEntries": [{
+    "groupId": "5c03119e-3074-46fd-976b-c60198311f70", // Advanced
+    "group": { "default": "Advanced" },
+    "title": { "default": "News (from/until)", "de-de": "News (Von/Bis)" },
+    "description": {
+      "default": "News from the site, hubs, organisation news sites or the entire tenant, with publish from/until",
+      "de-de": "News aus Website, Hubs, Unternehmensnews oder dem ganzen Tenant, mit Veröffentlichung von/bis"
+    },
+    "officeFabricIconFontName": "News",
+    "properties": {
+      "title": "News",
+      "source": "tenant",
+      "layout": "sideBySide",
+      "itemCount": 5,
+      "compact": false,
+      "compactInNarrow": false,
+      "autoplay": true,
+      "interval": 6,
+      "showTitle": true,
+      "hideWhenEmpty": false,
+      "showDescription": true,
+      "showAuthor": true,
+      "showDate": true,
+      "showSite": true,
+      "showViews": true,
+      "fromField": "PublishStartDate",
+      "untilField": "NewsBis",
+      "categoryField": "NewsKategorie",
+      "showCategory": true,
+      "categoryPicker": false,
+      "filterDays": 0,
+      "audienceTargeting": false
+    }
+  }]
+}
